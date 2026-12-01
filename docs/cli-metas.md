@@ -13,6 +13,7 @@ compartilham é `apply_meta_bulk` / `applyMetaBulk`, que este comando usa.
 metadados.yaml           # cliente, base, konecty, versao?, removidos[], naoMigrados[]
 delta/<Módulo>/...       # mesma árvore da base: .json = Merge Patch (RFC 7386); hook/*.js substitui
 delta/Namespace.json     # Merge Patch sobre o Namespace.json da base
+delta/Namespace.<amb>.json # Merge Patch só do ambiente <amb>, aplicado depois do delta/Namespace.json
 modulos/<Módulo>/...     # módulo só do cliente, árvore completa (ou cópia integral de um naoMigrados)
 env/<ambiente>.env       # CHAVE=valor para os placeholders __CHAVE__, sem segredo
 ```
@@ -38,6 +39,10 @@ Regras do delta:
 - Um `.json` do delta num caminho que a base não tem é um meta novo inteiro (precisa de `_id`).
 - `delta/Namespace.json` com `null` numa chave tira a chave do patch do Namespace: ela fica como
   está no tenant (é o jeito de não gerenciar chaves com segredo, como `emailServers`).
+- `delta/Namespace.<ambiente>.json` (ex.: `Namespace.dev.json`) é um segundo Merge Patch, aplicado depois do
+  `delta/Namespace.json` e só na montagem daquele ambiente. É para o que difere em estrutura entre ambientes
+  (uma fila que só existe em prod, chaves presentes só num deles): o `__X__` do `env/<ambiente>.env` troca só
+  texto. O arquivo de outro ambiente é ignorado.
 
 ## Comandos
 

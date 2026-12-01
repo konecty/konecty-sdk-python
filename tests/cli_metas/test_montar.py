@@ -139,6 +139,34 @@ def test_namespace_vem_da_base_com_patch_e_sem_campos_imutaveis(
     assert "metadataVersion" not in namespace
 
 
+def test_namespace_do_ambiente_aplica_depois_do_comum_so_no_proprio_ambiente(
+    repo_cliente: Path, base_dir: Path, tmp_path: Path
+) -> None:
+    escrever(repo_cliente, "delta/Namespace.json", {"mcpUserEnabled": True, "filas": ["a", "b"]})
+    escrever(repo_cliente, "delta/Namespace.dev.json", {"mcpUserEnabled": None, "filas": ["a"], "soDev": 1})
+    escrever(repo_cliente, "delta/Namespace.prod.json", {"soProd": "__SITE_URL__"})
+    montar(repo_cliente, "dev", tmp_path / "dev", base_dir=base_dir)
+    montar(repo_cliente, "prod", tmp_path / "prod", base_dir=base_dir)
+    dev = json.loads((tmp_path / "dev/namespace.json").read_text("utf-8"))
+    prod = json.loads((tmp_path / "prod/namespace.json").read_text("utf-8"))
+    assert "mcpUserEnabled" not in dev
+    assert dev["filas"] == ["a"]
+    assert dev["soDev"] == 1
+    assert "soProd" not in dev
+    assert prod["mcpUserEnabled"] is True
+    assert prod["filas"] == ["a", "b"]
+    assert "soDev" not in prod
+    assert prod["soProd"] == "https://example.invalid"
+
+
+def test_namespace_do_ambiente_sem_o_comum(repo_cliente: Path, base_dir: Path, tmp_path: Path) -> None:
+    escrever(repo_cliente, "delta/Namespace.dev.json", {"siteUrl": None})
+    montar(repo_cliente, "dev", tmp_path / "dev", base_dir=base_dir)
+    namespace = json.loads((tmp_path / "dev/namespace.json").read_text("utf-8"))
+    assert "siteUrl" not in namespace
+    assert namespace["name"] == "konecty"
+
+
 def test_placeholders_resolvidos_pelo_env_do_ambiente(repo_cliente: Path, base_dir: Path, tmp_path: Path) -> None:
     montar(repo_cliente, "dev", tmp_path / "dev", base_dir=base_dir)
     montar(repo_cliente, "prod", tmp_path / "prod", base_dir=base_dir)
