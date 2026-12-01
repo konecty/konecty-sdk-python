@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
 import shutil
 import subprocess
 import tarfile
@@ -31,6 +32,10 @@ BASE_REPO_PADRAO = "https://github.com/konecty/Konecty.git"
 BASE_CAMINHO_NO_REPO = "metadata/base"
 #: Campos que o `namespacePatch` recusa (`IMMUTABLE_NAMESPACE_FIELDS` no Konecty).
 NAMESPACE_IMUTAVEIS = ("_id", "type", "ns")
+#: `delta/Namespace.<ambiente>.json`: aplicado depois do `delta/Namespace.json`, só na montagem daquele
+#: ambiente. Serve ao que difere entre ambientes em estrutura (filas, chaves presentes só num deles),
+#: que o `__X__` do `env/<ambiente>.env` não cobre por trocar só texto.
+NAMESPACE_AMBIENTE_RE = re.compile(r"Namespace\.([a-z0-9-]+)\.json")
 
 
 @dataclass
@@ -178,6 +183,7 @@ def montar_metas(
     delta_bytes = 0
     base_bytes_comuns = 0
     namespace_patch: Any = None
+    namespace_patch_ambiente: Any = None
     arquivos_delta = _arquivos(delta_raiz)
     # Os patches de meta antes dos hooks: um `"hook": null` no document.json não apaga o hook
     # que o próprio delta traz.
@@ -190,6 +196,11 @@ def montar_metas(
             base_bytes_comuns += (base_raiz / relativo).stat().st_size
         if relativo == Path(NAMESPACE_ARQUIVO):
             namespace_patch = _ler_json(caminho)
+            continue
+        ambiente_do_arquivo = _ambiente_do_namespace(relativo)
+        if ambiente_do_arquivo is not None:
+            if ambiente_do_arquivo == ambiente:
+                namespace_patch_ambiente = _ler_json(caminho)
             continue
         modulo = relativo.parts[0]
         if len(relativo.parts) < 2 or modulo not in modulos_presentes:
@@ -239,7 +250,7 @@ def montar_metas(
         for token in tokens:
             faltando.setdefault(token, set()).add(meta_id)
 
-    namespace = _montar_namespace(base_raiz, namespace_patch)
+    namespace = _montar_namespace(base_raiz, namespace_patch, namespace_patch_ambiente)
     tokens_ns: Set[str] = set()
     namespace = _resolver(namespace, env, tokens_ns)
     for token in tokens_ns:
@@ -290,11 +301,18 @@ def _aplicar_hook(
     origens[meta_id].append(origem)
 
 
-def _montar_namespace(base_raiz: Path, patch: Any) -> Dict[str, Any]:
+def _ambiente_do_namespace(relativo: Path) -> Optional[str]:
+    """`Namespace.<ambiente>.json` na raiz do delta: o patch só daquele ambiente."""
+    achado = NAMESPACE_AMBIENTE_RE.fullmatch(relativo.as_posix())
+    return achado.group(1) if achado else None
+
+
+def _montar_namespace(base_raiz: Path, patch: Any, patch_ambiente: Any = None) -> Dict[str, Any]:
     arquivo = base_raiz / NAMESPACE_ARQUIVO
     namespace: Any = _ler_json(arquivo) if arquivo.is_file() else {}
-    if patch is not None:
-        namespace = aplicar_patch(namespace, patch)
+    for camada in (patch, patch_ambiente):
+        if camada is not None:
+            namespace = aplicar_patch(namespace, camada)
     if not isinstance(namespace, dict):
         raise MetasInvalidasError("delta/Namespace.json tem de resultar num objeto")
     return {k: v for k, v in namespace.items() if k not in NAMESPACE_IMUTAVEIS}
