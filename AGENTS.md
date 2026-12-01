@@ -34,6 +34,23 @@ E na direção do backend: mudança na superfície pública do `konecty/Konecty`
   wheel da tag, com os secrets de organização `DOCKER_USERNAME`/`DOCKER_PASSWORD`. Se só ele falhar, re-execute só esse
   job: o PyPI e a `main` já estão consistentes. O `Dockerfile` da raiz instala a wheel de `dist-build/`.
 
+<!-- konecty:rastreabilidade:inicio — bloco padrão gerado do hub (templates/AGENTS.rastreabilidade-plataforma.md); não edite à mão -->
+## Rastreabilidade: repo de plataforma
+
+- **Tipo deste repo:** plataforma. Fonte: `.agents/repo.json` (`"tipo": "plataforma"`, sem
+  `brains`). O hook do plugin `konecty-processo` e o Revisor leem de lá; mude lá, não aqui.
+- **Por que sem linhas obrigatórias:** este repo é o núcleo sobre o qual os produtos e os
+  clientes rodam. A mudança aqui não é de um cliente e quase nunca nasce de uma task do
+  Hub, então não há brain de cliente para registrar nem regra de destino a aplicar.
+  `- Tarefa do Hub:` e `- Brain:` são aceitas quando houver, nunca exigidas.
+- **O que muda:** o hook não recusa PR por falta das linhas. Onde o Revisor está
+  instalado, ele não aplica a regra de destino nem devolve por falta de task. O uso de
+  `sem tarefa` deste repo fica fora da métrica do Guardião dos brains.
+- **Quando houver cliente:** se a mudança atende um pedido de cliente com task no Hub,
+  cite a task. O registro vai ao brain do produto ou do cliente que consome a mudança,
+  pela skill `brain`, a partir do repo desse produto.
+<!-- konecty:rastreabilidade:fim -->
+
 ## Testes
 
 ```sh
