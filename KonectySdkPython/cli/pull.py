@@ -276,7 +276,7 @@ async def _pull_command(
                 ("access", extract_all or access),
             ]:
                 if param is not None:
-                    condition = {"type": type_name}
+                    condition = {"type": type_name, "document": doc["name"]}
                     if not extract_all:
                         condition["name"] = param
                     related_metas = list(collection.find(condition).sort("_id", 1))
