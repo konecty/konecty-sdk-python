@@ -1,7 +1,6 @@
 """Script para fazer backup dos documentos do MongoDB."""
 
 import asyncio
-import json
 import tarfile
 import tempfile
 from datetime import datetime
@@ -9,11 +8,17 @@ from pathlib import Path
 from typing import Optional
 
 import click
+from bson import json_util
 from pymongo import MongoClient
 from rich.console import Console
 from rich.progress import Progress
 
 console = Console()
+
+
+def _to_json(meta: dict) -> str:
+    """Extended JSON relaxado do Mongo: Date vira {"$date": ...} e o mongoimport a devolve como Date."""
+    return json_util.dumps(meta, indent=2, json_options=json_util.RELAXED_JSON_OPTIONS)
 
 
 @click.command(name="backup")
@@ -121,7 +126,7 @@ async def _backup_command(
 
                 # Salva documento principal
                 doc_file = doc_path / "document.json"
-                doc_file.write_text(json.dumps(doc, indent=2))
+                doc_file.write_text(_to_json(doc))
 
                 # Busca documentos relacionados
                 related = list(collection.find({"document": doc["name"]}))
@@ -132,7 +137,7 @@ async def _backup_command(
                     type_path.mkdir(exist_ok=True)
 
                     rel_file = type_path / f"{rel['name']}.json"
-                    rel_file.write_text(json.dumps(rel, indent=2))
+                    rel_file.write_text(_to_json(rel))
 
                 progress.update(task, advance=1)
 
