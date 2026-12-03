@@ -100,3 +100,69 @@ async def test_pull_de_list_com_data_grava_o_arquivo_sem_os_campos_de_auditoria(
         "document": "Product",
         "columns": {"code": {"name": "code", "visible": True}},
     }
+
+
+def _lista(documento: str, coluna: str) -> Dict[str, Any]:
+    return {
+        "_id": f"{documento}:list:Default",
+        "name": "Default",
+        "type": "list",
+        "document": documento,
+        "columns": {coluna: {"name": coluna}},
+    }
+
+
+async def _pull(tmp_path: Path, **opcoes: Any) -> None:
+    padrao: Dict[str, Any] = {
+        "host": "localhost",
+        "port": 27017,
+        "database": "auxiliadora",
+        "output": str(tmp_path),
+        "username": None,
+        "password": None,
+        "replicaset": None,
+        "document": None,
+        "view": None,
+        "list_param": None,
+        "pivot": None,
+        "access": None,
+        "hook": None,
+        "mongo_url": "mongodb://fake",
+        "extract_all": False,
+    }
+    await pull_module._pull_command(**{**padrao, **opcoes})
+
+
+def _docs_com_duas_listas_default() -> List[Dict[str, Any]]:
+    # Contact vem depois de Product na coleção: sem o filtro por documento, a list dele
+    # sobrescrevia a do Product no mesmo arquivo.
+    return [
+        {"_id": "Product", "name": "Product", "type": "document"},
+        {"_id": "Contact", "name": "Contact", "type": "document"},
+        _lista("Product", "code"),
+        _lista("Contact", "email"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_pull_de_um_documento_grava_so_a_list_dele(tmp_path: Path, monkeypatch) -> None:
+    docs = _docs_com_duas_listas_default()
+    monkeypatch.setattr(pull_module, "MongoClient", lambda *a, **k: FakeClient(docs))
+
+    await _pull(tmp_path, document="Product", list_param="Default")
+
+    gravado = json.loads((tmp_path / "Product" / "list" / "Default.json").read_text())
+    assert gravado == _lista("Product", "code")
+    assert not (tmp_path / "Contact").exists()
+
+
+@pytest.mark.asyncio
+async def test_pull_all_grava_em_cada_documento_so_as_metas_dele(tmp_path: Path, monkeypatch) -> None:
+    docs = _docs_com_duas_listas_default()
+    monkeypatch.setattr(pull_module, "MongoClient", lambda *a, **k: FakeClient(docs))
+
+    await _pull(tmp_path, extract_all=True)
+
+    for documento, coluna in (("Product", "code"), ("Contact", "email")):
+        gravado = json.loads((tmp_path / documento / "list" / "Default.json").read_text())
+        assert gravado == _lista(documento, coluna)
