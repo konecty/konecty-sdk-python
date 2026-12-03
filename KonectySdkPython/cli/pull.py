@@ -61,6 +61,16 @@ def format_code(name: str, code: str) -> str:
         return code
 
 
+# Auditoria é do servidor: o apply as ignora na comparação, e no arquivo elas voltariam ao
+# Mongo pelo $set do apply. _updatedAt ainda chega como Date quando a meta foi salva pela API.
+AUDIT_FIELDS = ("_createdAt", "_updatedAt", "_createdBy", "_updatedBy")
+
+
+def _meta_to_json(meta: Dict[str, Any]) -> str:
+    """JSON da view/list/pivot/access sem os campos de auditoria."""
+    return json.dumps({k: v for k, v in meta.items() if k not in AUDIT_FIELDS}, indent=2)
+
+
 async def write_file(file_path: str, content: str) -> None:
     """Escreve conteúdo em um arquivo, criando diretórios se necessário."""
     try:
@@ -266,7 +276,7 @@ async def _pull_command(
                 ("access", extract_all or access),
             ]:
                 if param is not None:
-                    condition = {"type": type_name}
+                    condition = {"type": type_name, "document": doc["name"]}
                     if not extract_all:
                         condition["name"] = param
                     related_metas = list(collection.find(condition).sort("_id", 1))
@@ -275,7 +285,7 @@ async def _pull_command(
                         if meta_type in ("view", "list", "pivot", "access"):
                             await write_file(
                                 str(doc_path / meta_type / f"{meta['name']}.json"),
-                                json.dumps(meta, indent=2),
+                                _meta_to_json(meta),
                             )
                             related_results[meta_type].append(f"✓ {meta['name']}")
 
