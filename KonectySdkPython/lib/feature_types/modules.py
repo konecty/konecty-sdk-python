@@ -6,6 +6,7 @@ Espelha os tipos de módulo do SDK TypeScript (``konecty/konecty-sdk``); o backe
 - ``name``: ``^[a-z][a-z0-9-]*$``; ``core`` é reservado.
 - ``version``: semver ``x.y.z``.
 - ``MetaModuleMigration.id``: ``NNNN-kebab`` (ex.: ``0001-indice-por-nivel``).
+- Operação declarativa sobre o documento ``User`` é recusada com 400 ("module.migrations.N.up...: document User is not allowed in a migration").
 """
 
 from typing import Any, Dict, List, Literal, NotRequired, Optional, TypedDict, Union

@@ -317,6 +317,8 @@ class AdminService(BaseService):
         ``module``: ``{name, version, previousVersion, migrations: [{id, direction}]}`` numa aplicação
         real, ou ``{name, version, pending: [ids], undo: [ids]}`` com ``dry_run=True``.
 
+        Operação declarativa sobre o documento ``User`` é recusada com 400 ("module.migrations.N.up...: document User is not allowed in a migration").
+
         Aceita sessão ou PAT de admin, ou PAT de service account criada com
         ``capabilities=["metaApply"]``. Recusas, todas como :class:`KonectyMetaBulkError` com
         ``status`` e ``errors``: 400 (item inválido, opção com tipo errado, ``dry_run`` ou

@@ -403,3 +403,16 @@ async def test_list_modules_network_error_has_status_zero() -> None:
 
     assert caught.value.status == 0
     assert caught.value.errors[0]["message"] != ""
+
+
+@pytest.mark.asyncio
+async def test_400_module_invalid(stub_server) -> None:
+    """CASE module-400: módulo inválido, `{error}` do 400 vira `[{message}]` com status 400."""
+    message = "migração 0002-x: operação `dropCollection` não permitida"
+    stub_server.route("POST", "/api/document", {"error": message}, status=400)
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert caught.value.status == 400
+    assert caught.value.errors == [{"message": message}]
