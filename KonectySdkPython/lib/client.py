@@ -14,6 +14,7 @@ from .exceptions import (
     raise_for_konecty_errors,
 )
 from .feature_types.kpi import KpiConfig
+from .feature_types.modules import MetaModule, ModuleRecord
 from .feature_types.pivot_jobs import CreatePivotJobParams, PivotJob, PivotJobResult
 from .file_manager import FileManager
 from .filters import KonectyFilter, KonectyFindParams
@@ -618,11 +619,13 @@ class KonectyClient:
         dry_run: Optional[bool] = None,
         hook_mode: Optional[Literal["preserve", "replace"]] = None,
         namespace_patch: Optional[Dict[str, Any]] = None,
+        module: Optional[MetaModule] = None,
     ) -> Dict[str, Any]:
         """
         Admin ou SA com `metaApply`: aplica um lote de metadados numa transação (POST /api/document).
 
-        `dry_run=True` devolve `plan` sem gravar. Erros sobem como `KonectyMetaBulkError` com
+        `dry_run=True` devolve `plan` sem gravar. `module` versiona o lote e roda migrações; a
+        resposta traz `module` (ver `AdminService.apply_meta_bulk`). Erros sobem como `KonectyMetaBulkError` com
         `status` e `errors`. Ver `AdminService.apply_meta_bulk`.
         """
         return await self._admin.apply_meta_bulk(
@@ -631,7 +634,16 @@ class KonectyClient:
             dry_run=dry_run,
             hook_mode=hook_mode,
             namespace_patch=namespace_patch,
+            module=module,
         )
+
+    async def list_modules(self) -> List[ModuleRecord]:
+        """
+        Admin ou SA com `metaApply`: registro dos módulos aplicados (GET /api/modules).
+
+        Devolve o array puro de `ModuleRecord`. Erros sobem como `KonectyMetaBulkError`.
+        """
+        return await self._admin.list_modules()
 
     async def list_meta_documents(self) -> Dict[str, Any]:
         """Admin: os documentos de metadado do namespace (GET /api/admin/meta)."""

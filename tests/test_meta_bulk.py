@@ -6,6 +6,8 @@ core repo (MBD-06..08). The route answers errors in four shapes (``{errors}``, `
 
 Parity: `src/__test__/api/adminMetaBulk.test.ts` in `konecty/konecty-sdk` runs the same table, same
 input and same expected output, case by case (``CASE`` names match).
+Os casos de módulo e migração (``module-*``, ``list-modules-*``) seguem a mesma regra; ver a tabela
+equivalente em ``src/__test__/api/adminMetaBulk.test.ts`` do ``konecty/konecty-sdk``.
 """
 
 import socket
@@ -228,6 +230,176 @@ async def test_network_error_has_status_zero() -> None:
 
     with pytest.raises(KonectyMetaBulkError) as caught:
         await client.apply_meta_bulk([ITEM])
+
+    assert caught.value.status == 0
+    assert caught.value.errors[0]["message"] != ""
+
+
+MODULE: Dict[str, Any] = {
+    "name": "modulo-demo",
+    "version": "1.0.0",
+    "migrations": [
+        {
+            "id": "0001-indice-por-nivel",
+            "up": [{"op": "createIndex", "document": "DemoItem", "keys": {"level": 1}}],
+            "down": [{"op": "dropIndex", "document": "DemoItem", "name": "level_1"}],
+        }
+    ],
+}
+BULK_OK: Dict[str, Any] = {"applied": 1, "created": 1, "updated": 0, "deleted": 0, "warnings": [], "preservedHooks": {}}
+
+
+@pytest.mark.asyncio
+async def test_module_goes_in_body(stub_server) -> None:
+    """CASE module-body: `module` vai no corpo como veio."""
+    stub_server.route("POST", "/api/document", BULK_OK)
+
+    await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert stub_server.requests[0]["json"] == {"items": [ITEM], "module": MODULE}
+
+
+@pytest.mark.asyncio
+async def test_module_absent_when_none(stub_server) -> None:
+    """CASE module-absent: sem `module`, a chave não existe no corpo."""
+    stub_server.route("POST", "/api/document", BULK_OK)
+
+    await _client(stub_server).apply_meta_bulk([ITEM])
+    await _client(stub_server).apply_meta_bulk([ITEM], module=None)
+
+    assert [r["json"] for r in stub_server.requests] == [{"items": [ITEM]}, {"items": [ITEM]}]
+
+
+@pytest.mark.asyncio
+async def test_module_result_passthrough(stub_server) -> None:
+    """CASE module-result: o `module` da resposta (real e dry-run) volta como veio."""
+    applied = {"name": "modulo-demo", "version": "1.0.0", "previousVersion": None, "migrations": [{"id": "0001-indice-por-nivel", "direction": "up"}]}
+    stub_server.route("POST", "/api/document", {**BULK_OK, "module": applied})
+    result = await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+    assert result["module"] == applied
+
+    dry = {"name": "modulo-demo", "version": "1.0.0", "pending": ["0001-indice-por-nivel"], "undo": []}
+    stub_server.route("POST", "/api/document", {**BULK_OK, "module": dry})
+    result = await _client(stub_server).apply_meta_bulk([ITEM], dry_run=True, module=MODULE)  # type: ignore[arg-type]
+    assert result["module"] == dry
+
+
+@pytest.mark.asyncio
+async def test_409_module_busy(stub_server) -> None:
+    """CASE module-409: `{error}` do 409 vira `[{message}]` com status 409."""
+    message = "modulo-demo está sendo aplicado por pod-a desde 2026-12-17T14:02:00.000Z; tente de novo"
+    stub_server.route("POST", "/api/document", {"error": message}, status=409)
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert caught.value.status == 409
+    assert caught.value.errors == [{"message": message}]
+
+
+@pytest.mark.asyncio
+async def test_422_migration_failed(stub_server) -> None:
+    """CASE module-422: metas aplicadas, migração falhou; `error` vira `[{message}]`."""
+    message = "metas aplicadas; migração 0004-codigo-unico falhou: E11000 duplicate key"
+    stub_server.route(
+        "POST",
+        "/api/document",
+        {
+            "applied": 1,
+            "created": 0,
+            "updated": 1,
+            "deleted": 0,
+            "warnings": [],
+            "preservedHooks": {},
+            "error": message,
+            "module": {"name": "modulo-demo", "version": "1.0.1", "previousVersion": "1.0.1", "migrations": []},
+        },
+        status=422,
+    )
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert caught.value.status == 422
+    assert caught.value.errors == [{"message": message}]
+
+
+MODULE_RECORDS = [
+    {
+        "name": "core",
+        "version": "1.0.0",
+        "status": "ok",
+        "metas": [],
+        "hooks": {},
+        "migrations": [
+            {
+                "id": "0001-base",
+                "hash": None,
+                "direction": "up",
+                "appliedAt": "2026-12-17T14:00:00.000Z",
+                "appliedBy": {"_id": "system", "name": "sistema (boot pod-a)"},
+            }
+        ],
+        "updatedAt": "2026-12-17T14:00:00.000Z",
+    },
+    {
+        "name": "modulo-demo",
+        "version": "1.0.0",
+        "status": "falhou em 0004-codigo-unico",
+        "error": "E11000 duplicate key",
+        "metas": ["DemoItem"],
+        "hooks": {"DemoItem": ["scriptAfterSave"]},
+        "migrations": [
+            {
+                "id": "0001-indice-por-nivel",
+                "hash": "abc123",
+                "direction": "up",
+                "appliedAt": "2026-12-17T14:02:00.000Z",
+                "appliedBy": {"_id": "u1", "name": "Admin"},
+                "down": [{"op": "dropIndex", "document": "DemoItem", "name": "level_1"}],
+            }
+        ],
+        "updatedAt": "2026-12-17T14:02:00.000Z",
+    },
+]
+
+
+@pytest.mark.asyncio
+async def test_list_modules_success(stub_server) -> None:
+    """CASE list-modules-ok: GET /api/modules devolve o array puro, sem envelope."""
+    stub_server.route("GET", "/api/modules", MODULE_RECORDS)
+
+    result = await _client(stub_server).list_modules()
+
+    assert result == MODULE_RECORDS
+    request = stub_server.requests[0]
+    assert request["method"] == "GET"
+    assert request["path"] == "/api/modules"
+    assert request["authorization"] == FAKE_AUTH_ID
+
+
+@pytest.mark.asyncio
+async def test_list_modules_403_plain_text(stub_server) -> None:
+    """CASE list-modules-403: `Forbidden` em texto puro vira `[{message: 'Forbidden'}]`."""
+    stub_server.route("GET", "/api/modules", web.Response(text="Forbidden", status=403))
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).list_modules()
+
+    assert caught.value.status == 403
+    assert caught.value.errors == [{"message": "Forbidden"}]
+
+
+@pytest.mark.asyncio
+async def test_list_modules_network_error_has_status_zero() -> None:
+    """CASE list-modules-network: sem resposta, a exceção é a mesma, com status 0."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    client = KonectyClient(base_url=f"http://127.0.0.1:{port}", token=FAKE_AUTH_ID)
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await client.list_modules()
 
     assert caught.value.status == 0
     assert caught.value.errors[0]["message"] != ""
