@@ -6,6 +6,7 @@ eventos, campo a campo (nomes em snake_case aqui, camelCase lá).
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -87,3 +88,21 @@ def test_recusa_o_que_nao_e_evento_do_konecty() -> None:
     """TS: it('recusa o que não é evento do Konecty')."""
     with pytest.raises(ValueError, match="Not a Konecty event: metaName and operation are required"):
         parse_konecty_event({"data": {}})
+
+
+def test_le_a_mensagem_real_do_roteiro_da_demo() -> None:
+    """TS: it('lê a mensagem real que o Konecty mandou à fila no roteiro da demo').
+
+    Passo 8 do roteiro do Konecty #5991: a mensagem que o passo 1 (``scripts/e2e/5991-envelope.mjs``)
+    recebeu da fila, gravada byte a byte. O mesmo arquivo está em ``src/__test__/events/fixtures/`` do SDK TS.
+    """
+    corpo = (Path(__file__).parent / "fixtures" / "evento-passo-1.json").read_bytes()
+    evento = parse_konecty_event(corpo)
+    assert (evento.meta_name, evento.operation) == ("Contact", "update")
+    assert evento.event_id == "32ac89d6-b662-438f-bda9-44c5f0f97076"
+    assert evento.occurred_at == "2026-12-18T15:15:26.678Z"
+    assert evento.tenant == "konecty"
+    assert evento.schema_version == 1
+    assert evento.actor == KonectyEventActor(kind="user", id="HgshHhoRvx3hH7oFY", name="Ana", via="session", impersonated_by=None)
+    assert evento.data == {"_id": "8q4DKyAHtHqJsarD7", "phone": [{"countryCode": 55, "phoneNumber": "5199990000"}]}
+
