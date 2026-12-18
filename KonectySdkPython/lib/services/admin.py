@@ -12,6 +12,7 @@ from urllib.parse import quote
 import aiohttp
 
 from ..exceptions import KonectyMetaBulkError
+from ..feature_types.modules import MetaModule, ModuleRecord
 from ..http import request_raw
 from .base import BaseService
 
@@ -21,6 +22,7 @@ ADMIN_SERVICE_ACCOUNTS_PATH = "/api/admin/service-accounts"
 ADMIN_MCP_ACCESS_PATH = "/api/admin/mcp-access"
 ADMIN_META_PATH = "/api/admin/meta"
 META_BULK_PATH = "/api/document"
+MODULES_PATH = "/api/modules"
 
 HookMode = Literal["preserve", "replace"]
 
@@ -295,11 +297,12 @@ class AdminService(BaseService):
         dry_run: Optional[bool] = None,
         hook_mode: Optional[HookMode] = None,
         namespace_patch: Optional[Dict[str, Any]] = None,
+        module: Optional[MetaModule] = None,
     ) -> Dict[str, Any]:
         """
         POST /api/document — aplica um lote de metadados numa transação.
 
-        Wire body: ``{items, deleteRemoved?, dryRun?, hookMode?, namespacePatch?}``; opção ``None``
+        Wire body: ``{items, deleteRemoved?, dryRun?, hookMode?, namespacePatch?, module?}``; opção ``None``
         fica fora do corpo e o servidor usa o padrão (``deleteRemoved`` falso, ``hookMode``
         ``'preserve'``).
 
@@ -309,14 +312,25 @@ class AdminService(BaseService):
         {keys}`` só vem com ``namespace_patch``: as chaves do patch cujo valor difere do Namespace
         gravado; ``[]`` quer dizer que o patch não muda nada (um PAT não lê o Namespace).
 
+        ``module`` (:class:`MetaModule`: ``name``, ``version`` semver e ``migrations`` opcionais) versiona
+        o lote como módulo e roda as migrações pendentes depois dos metadados. A resposta ganha
+        ``module``: ``{name, version, previousVersion, migrations: [{id, direction}]}`` numa aplicação
+        real, ou ``{name, version, pending: [ids], undo: [ids]}`` com ``dry_run=True``.
+
+        Operação declarativa sobre o documento ``User`` é recusada com 400 ("module.migrations.N.up...: document User is not allowed in a migration").
+
         Aceita sessão ou PAT de admin, ou PAT de service account criada com
         ``capabilities=["metaApply"]``. Recusas, todas como :class:`KonectyMetaBulkError` com
         ``status`` e ``errors``: 400 (item inválido, opção com tipo errado, ``dry_run`` ou
-        ``namespace_patch`` junto com ``delete_removed``), 401, 403, 413 (corpo acima de 16 MiB),
-        5xx e, com ``status`` 0, falha de rede.
+        ``namespace_patch`` junto com ``delete_removed``; ``module`` inválido, ex.: ``{"error": "migração
+        0002-x: operação `dropCollection` não permitida"}``), 401, 403, 409 (``{"error"}``: módulo sendo
+        aplicado por outro pod, migração já aplicada com outro conteúdo, ou downgrade sem ``down``), 413
+        (corpo acima de 16 MiB), 422 (metadados aplicados, mas uma migração falhou: o corpo traz o
+        resultado do lote, ``error`` e ``module``; ``errors`` fica ``[{message: error}]``), 5xx e, com
+        ``status`` 0, falha de rede.
 
         Paridade: ``applyMetaBulk`` no SDK TypeScript; ``tests/test_meta_bulk.py`` e
-        ``src/__test__/api/adminMetaBulk.test.ts`` usam a mesma tabela de casos.
+        ``src/__test__/api/adminMetaBulk.test.ts`` (konecty-sdk) usam a mesma tabela de casos.
         """
         payload: Dict[str, Any] = {"items": items}
         if delete_removed is not None:
@@ -327,9 +341,34 @@ class AdminService(BaseService):
             payload["hookMode"] = hook_mode
         if namespace_patch is not None:
             payload["namespacePatch"] = namespace_patch
+        if module is not None:
+            payload["module"] = module
 
         try:
             status, text = await request_raw(self._client, "POST", META_BULK_PATH, json=payload)
+        except aiohttp.ClientError as error:
+            raise KonectyMetaBulkError(0, [{"message": str(error) or type(error).__name__}]) from error
+        if status >= 400:
+            raise KonectyMetaBulkError(status, _meta_bulk_errors(status, text))
+        return json.loads(text)
+
+    async def list_modules(self) -> List[ModuleRecord]:
+        """
+        GET /api/modules — registro dos módulos aplicados (admin ou PAT de service account com ``metaApply``).
+
+        Returns o array puro, **sem** envelope, de :class:`ModuleRecord`; ``core`` também aparece
+        (``hash`` None nas migrações, ``appliedBy.name`` do tipo ``sistema (boot pod-a)``).
+
+        Erros 401/403 chegam em texto puro. Sobem como :class:`KonectyMetaBulkError` (``status`` e
+        ``errors``), a mesma exceção de ``apply_meta_bulk``, de propósito: é a mesma família de rotas
+        de metadado (mesma credencial ``metaApply``, mesmos formatos de erro e falha de rede com
+        ``status`` 0), então quem trata a aplicação trata a leitura com um só ``except``.
+
+        Paridade: ``listModules`` no SDK TypeScript; ``tests/test_meta_bulk.py`` e
+        ``src/__test__/api/adminMetaBulk.test.ts`` (konecty-sdk) usam a mesma tabela de casos.
+        """
+        try:
+            status, text = await request_raw(self._client, "GET", MODULES_PATH)
         except aiohttp.ClientError as error:
             raise KonectyMetaBulkError(0, [{"message": str(error) or type(error).__name__}]) from error
         if status >= 400:
