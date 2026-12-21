@@ -69,7 +69,7 @@ Entrega sem tela. A saída da CLI segue o padrão atual: logs `INFO konecty.cli.
 Konecty local (worktree da ponta da pilha `feat/6323-historico-no-apply`, Mongo efêmero), porta 4510, PAT `metaApply` como a do Job. Pacote fictício `modulo-demo` com o documento `DemoItem`.
 1. Estado vazio: `list_modules()` → não há `modulo-demo` no registro.
 2. Mantenedor roda `metas montar` com `module.json` `1.0.0` e `0001-indice-por-nivel.json` (`createIndex`) e `0002-nivel-padrao.json` (`updateMany`) → `… módulo modulo-demo 1.0.0 (2 migrações)`; o artefato tem `module.json`.
-3. Job roda `metas aplicar` → log `dryRun: módulo modulo-demo 1.0.0: pendentes 0001-indice-por-nivel, 0002-nivel-padrao`; final `… módulo=modulo-demo@1.0.0 migrações=0001-indice-por-nivel,0002-nivel-padrao`, código 0; o registro mostra `1.0.0` `ok` e o índice `level_1` existe.
+3. Job roda `metas aplicar` → log `dryRun: módulo modulo-demo 1.0.0: pendentes 0001-indice-por-nivel, 0002-nivel-padrao`; final `… módulo=modulo-demo@1.0.0 migrações=0001-indice-por-nivel,0002-nivel-padrao`, código 0; o registro mostra `1.0.0` `ok` (o índice `level_1` criado pela 0001 é o que faz a 0003 falhar no passo 5).
 4. Reaplicar o mesmo artefato → `aplicados=0 …`, `pendentes nenhuma`, código 0.
 5. Versão `1.1.0` com `0003-codigo-unico.json` (`createIndex` de `code` com o nome `level_1`, que já existe com outra chave) → código 3, `Erro: metas aplicadas; migração 0003-codigo-unico falhou…; o módulo fica na versão anterior…`; o registro mostra `1.0.0` `falhou em 0003-codigo-unico`.
 6. Artefato alterado depois do `montar` (migração editada) → código 2, `sha256 do artefato não confere…`, e nenhuma chamada ao Konecty.

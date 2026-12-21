@@ -36,9 +36,13 @@ PORT = int(os.environ.get("PORT", "4510"))
 SAIDA = os.environ.get("ROTEIRO_SAIDA")
 _linhas: List[str] = []
 _falhas: List[str] = []
+#: A pasta temporária do roteiro, trocada por `$PASTA` na saída para ela caber na leitura.
+_pasta: List[str] = []
 
 
 def log(texto: str = "") -> None:
+    for pasta in _pasta:
+        texto = texto.replace(pasta, "$PASTA")
     print(texto, flush=True)
     _linhas.append(texto)
 
@@ -229,6 +233,7 @@ def main() -> int:
     log(f"# Roteiro da demo — ciclo 6325 ({time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})")
     with tempfile.TemporaryDirectory(prefix="roteiro-6325-") as temporario:
         pasta = Path(temporario)
+        _pasta.extend([str(pasta.resolve()), str(pasta)])
         processo, cred = subir_konecty(pasta)
         try:
             roteiro(pasta, cred)
