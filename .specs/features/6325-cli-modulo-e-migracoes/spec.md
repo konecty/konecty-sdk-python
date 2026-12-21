@@ -27,6 +27,7 @@ Entrega sem tela. A saída da CLI segue o padrão atual: logs `INFO konecty.cli.
 - R-5 **Nada a fazer**: o `aplicados=0` só sai quando não há meta criada ou alterada, o Namespace não muda, `pending` e `undo` do plano estão vazios **e** o registro (`GET /api/modules`) já tem o módulo nessa versão com estado `ok`. Versão nova com metas iguais e sem migração nova aplica, para gravar a versão.
 - R-6 **422** (as metas foram aplicadas e uma migração falhou): sai com **código 3** e `Erro: <mensagem do Konecty>; o módulo fica na versão anterior e a próxima aplicação retoma dessa migração`. O 422 não é tentado de novo.
 - R-7 **409** (módulo sendo aplicado por outro pod, trava perdida, migração aplicada com outro conteúdo, volta sem `down`) e **403**: saem com código 1, levam a mensagem do Konecty e não são tentados de novo. No 403 de `passo script exige admin`, a mensagem acrescenta `; migração com script exige token de admin`.
+- R-8 **Leitura do registro recusada** (4xx em `GET /api/modules` na conferência do R-5): código 1, `o Konecty recusou a leitura do registro de módulos (HTTP <n>): <mensagem>; nada foi gravado`, sem nova tentativa; 5xx e rede seguem o retry. Acrescentada na qualidade, depois da demo aprovada, a pedido da homologação.
 - N-1 Nunca aplicar uma migração diferente da que foi montada: o conteúdo do módulo entra no `sha256Total`, e um artefato alterado depois do `montar` sai com código 2 sem chamar o Konecty.
 - N-2 Nunca mudar o hash de um artefato sem módulo, porque artefatos já publicados nas imagens `metas-<cliente>` deixariam de aplicar.
 - N-3 Nunca executar migração no CLI: quem executa é o Konecty. O token não vai para log nem para mensagem.
@@ -64,6 +65,7 @@ Entrega sem tela. A saída da CLI segue o padrão atual: logs `INFO konecty.cli.
 ## Respostas do autor
 - P: empilhar sobre o #31 ainda em rascunho? → R: "Pode empilhar"
 - P: parar para aprovar a spec? → R: "Seguir até a demo"
+- P: a demo da rodada 1 (e as decisões provisórias P-1 a P-5) está aprovada? → R: "6404, 6015, 6408, 6325, 6326, 6111 aprovados" (21/12/2026)
 
 ## Roteiro da demo
 Konecty local (worktree da ponta da pilha `feat/6323-historico-no-apply`, Mongo efêmero), porta 4510, PAT `metaApply` como a do Job. Pacote fictício `modulo-demo` com o documento `DemoItem`.
