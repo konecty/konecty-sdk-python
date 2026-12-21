@@ -8,4 +8,15 @@ Noite autônoma: o ciclo para aqui, à espera da fala do Silveira, que chega pel
 
 ## Fala do autor
 
-(pendente)
+"6404, 6015, 6408, 6325, 6326, 6111 aprovados" (Silveira, pela sessão orquestradora).
+
+## O que entendi
+
+1. A demo da rodada 1 está aprovada sem pedido de mudança.
+2. As decisões provisórias P-1 a P-5 da spec ficam como estão.
+
+## O que corrigi
+
+Nada: a rodada fecha sem correção.
+
+**Demo aprovada**: 2026-12-21 - user: "6404, 6015, 6408, 6325, 6326, 6111 aprovados"
