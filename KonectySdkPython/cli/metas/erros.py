@@ -14,3 +14,9 @@ class AplicacaoRecusadaError(Exception):
 class LoteRecusadoError(Exception):
     """O Konecty recusou o lote ou não respondeu depois das tentativas. O lote é transacional:
     nada foi gravado."""
+
+
+class MigracaoFalhouError(Exception):
+    """O Konecty gravou as metas, mas uma migração do módulo falhou (422). Ao contrário do
+    `LoteRecusadoError`, algo foi gravado: o módulo fica na versão anterior e o próximo apply
+    retoma da migração que falhou."""

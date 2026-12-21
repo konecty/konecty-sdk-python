@@ -10,6 +10,12 @@
 5. 5xx ou falha de rede: 3 novas tentativas, depois de 5, 15 e 45 s;
 6. 400: os erros vêm mapeados para o `_id` e o arquivo de origem (código 1).
 
+Com `module.json` no artefato (task 6325), o `module` vai no dryRun e na aplicação, o log mostra
+as migrações pendentes e a desfazer, e a aplicação leva **todos** os itens: o Konecty monta o
+registro do módulo a partir dos `items`. Só não aplica quando nada muda e o registro
+(`GET /api/modules`) já tem o módulo nessa versão, `ok`. 422 (metas gravadas, migração falhou) sobe
+como `MigracaoFalhouError`; 403 e 409 não se tentam de novo.
+
 O token vai só no header `Authorization` do `KonectyClient`: nunca em log nem em mensagem.
 """
 
@@ -25,7 +31,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from ...lib.exceptions import KonectyMetaBulkError
 from .artefato import Artefato, ler_artefato, sha256_documento
-from .erros import AplicacaoRecusadaError, LoteRecusadoError
+from .erros import AplicacaoRecusadaError, LoteRecusadoError, MigracaoFalhouError
 
 logger = logging.getLogger("konecty.cli.metas.aplicar")
 
@@ -42,6 +48,10 @@ class ResultadoAplicacao:
     versao_gravada: bool = False
     preserved_hooks: Dict[str, List[str]] = field(default_factory=dict)
     hooks_removidos: Dict[str, List[str]] = field(default_factory=dict)
+    #: `<name>@<version>` quando o artefato traz módulo.
+    modulo: Optional[str] = None
+    #: Migrações que rodaram, em ordem; a volta sai como `<id> (down)`.
+    migracoes: List[str] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- guardas
@@ -96,8 +106,30 @@ async def chamar_com_retry(
     raise AssertionError("inalcançável")
 
 
-def erro_do_lote(erro: KonectyMetaBulkError, enviados: List[str], origens: Dict[str, List[str]]) -> LoteRecusadoError:
-    """O 400 do lote com cada erro apontando o `_id` e o arquivo de origem. Lista completa."""
+#: O 403 do Konecty (#6352) quando o plano rodaria uma migração `script` com PAT `metaApply`.
+_SCRIPT_EXIGE_ADMIN = "passo script exige admin"
+#: O que o CLI acrescenta à mensagem: a saída é trocar de token, não mexer no pacote.
+DICA_SCRIPT = "migração com script exige token de admin"
+#: O que vale depois de um 422: as metas ficaram, a migração que falhou volta no próximo apply.
+DICA_422 = "o módulo fica na versão anterior e a próxima aplicação retoma dessa migração"
+
+
+def _mensagens(erro: KonectyMetaBulkError) -> str:
+    return "; ".join(str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in erro.errors)
+
+
+def erro_do_lote(
+    erro: KonectyMetaBulkError, enviados: List[str], origens: Dict[str, List[str]]
+) -> Exception:
+    """O erro do lote. 400 com cada erro apontando o `_id` e o arquivo de origem; 422 vira
+    `MigracaoFalhouError`; 403 de script ganha a dica do token de admin."""
+    if erro.status == 422:
+        return MigracaoFalhouError(f"{_mensagens(erro)}; {DICA_422}")
+    if erro.status in (403, 409):
+        mensagem = _mensagens(erro) or f"HTTP {erro.status}"
+        if _SCRIPT_EXIGE_ADMIN in mensagem:
+            mensagem = f"{mensagem}; {DICA_SCRIPT}"
+        return LoteRecusadoError(f"o Konecty recusou o lote de metas (HTTP {erro.status}): {mensagem}")
     linhas: List[str] = []
     for item in erro.errors:
         if not isinstance(item, dict):
@@ -156,6 +188,34 @@ def aplicacao(aplicado_por: str, origem: Optional[str], agora: datetime) -> Dict
     return dados
 
 
+# --------------------------------------------------------------------------- módulo
+
+
+def _lista(ids: Sequence[str]) -> str:
+    return ", ".join(ids) or "nenhuma"
+
+
+def logar_plano_do_modulo(plano_modulo: Dict[str, Any]) -> None:
+    pendentes = [str(i) for i in plano_modulo.get("pending") or []]
+    desfazer = [str(i) for i in plano_modulo.get("undo") or []]
+    linha = f"dryRun: módulo {plano_modulo.get('name')} {plano_modulo.get('version')}: pendentes {_lista(pendentes)}"
+    if desfazer:
+        linha += f"; a desfazer {_lista(desfazer)}"
+    logger.info(linha)
+
+
+async def modulo_em_dia(client: Any, modulo: Dict[str, Any], esperas: Sequence[float], dormir: Dormir) -> bool:
+    """O registro já tem o módulo nesta versão e `ok`? Só então reaplicar não muda nada."""
+    registro = await chamar_com_retry(client.list_modules, "leitura do registro de módulos", esperas, dormir)
+    achado = next((m for m in registro if m.get("name") == modulo["name"]), None)
+    return bool(achado) and achado.get("version") == modulo["version"] and achado.get("status") == "ok"
+
+
+def migracoes_aplicadas(resposta: Dict[str, Any]) -> List[str]:
+    aplicadas = (resposta.get("module") or {}).get("migrations") or []
+    return [m["id"] if m.get("direction") != "down" else f"{m['id']} (down)" for m in aplicadas]
+
+
 # --------------------------------------------------------------------------- aplicar
 
 
@@ -176,11 +236,12 @@ async def aplicar(
     todos = [str(item["_id"]) for item in artefato.itens]
     por_id = artefato.por_id
     patch_identidade = {**artefato.namespace, "metadataVersion": versao_do_artefato(artefato)}
+    modulo = artefato.modulo
 
     try:
         simulado = await chamar_com_retry(
             lambda: client.apply_meta_bulk(
-                artefato.itens, dry_run=True, hook_mode="replace", namespace_patch=patch_identidade
+                artefato.itens, dry_run=True, hook_mode="replace", namespace_patch=patch_identidade, module=modulo
             ),
             "dryRun do lote",
             esperas,
@@ -203,16 +264,30 @@ async def aplicar(
     if chaves_namespace:
         logger.info("dryRun: Namespace muda em %s", ", ".join(chaves_namespace))
 
+    plano_modulo = simulado.get("module") or {}
+    if modulo is not None:
+        logar_plano_do_modulo(plano_modulo)
+
     mudados = criados + atualizados
     resultado = ResultadoAplicacao(
-        aplicados=0, criados=criados, atualizados=atualizados, hooks_removidos=hooks_removidos
+        aplicados=0,
+        criados=criados,
+        atualizados=atualizados,
+        hooks_removidos=hooks_removidos,
+        modulo=f"{modulo['name']}@{modulo['version']}" if modulo is not None else None,
     )
-    if not mudados and not chaves_namespace:
+    nada_no_modulo = modulo is None or (
+        not plano_modulo.get("pending")
+        and not plano_modulo.get("undo")
+        and await modulo_em_dia(client, modulo, esperas, dormir)
+    )
+    if not mudados and not chaves_namespace and nada_no_modulo:
         logger.info("aplicados=0: o tenant já está no artefato %s", artefato.manifesto.get("sha256Total"))
         return resultado
 
-    # O lote recusa `items` vazio: só a versão mudou, então vai um documento igual (no-op).
-    enviados = sorted(mudados) or [todos[0]]
+    # Com módulo vão todos os itens: o registro do módulo lista as metas que o request trouxe.
+    # Sem módulo, só os mudados; o lote recusa `items` vazio, então vai um documento igual (no-op).
+    enviados = sorted(todos) if modulo is not None else (sorted(mudados) or [todos[0]])
     momento = (agora or (lambda: datetime.now(timezone.utc)))()
     patch_namespace = {
         **patch_identidade,
@@ -224,6 +299,7 @@ async def aplicar(
                 [por_id[meta_id] for meta_id in enviados],
                 hook_mode="replace",
                 namespace_patch=patch_namespace,
+                module=modulo,
             ),
             "aplicação do lote",
             esperas,
@@ -235,6 +311,7 @@ async def aplicar(
     resultado.aplicados = len(mudados)
     resultado.versao_gravada = True
     resultado.preserved_hooks = resposta.get("preservedHooks") or {}
+    resultado.migracoes = migracoes_aplicadas(resposta)
     for aviso in resposta.get("warnings") or []:
         logger.warning("Konecty: %s", aviso)
     if resultado.preserved_hooks:
