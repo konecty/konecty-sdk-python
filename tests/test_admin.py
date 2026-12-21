@@ -787,6 +787,22 @@ async def test_list_meta_history_returns_empty_for_a_meta_never_written(stub_ser
 
 
 @pytest.mark.asyncio
+async def test_list_meta_history_returns_module_and_baseline(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should return the module of a bulk apply and the baseline entry as the server sends them' (mesma entrada, mesma saída)."""
+    entries = [
+        {"metaId": "DemoItem", "version": 2, "snapshot": {"_id": "DemoItem", "scriptAfterSave": "B"}, "operation": "update", "changedBy": "sa-1", "changedAt": "2026-12-21T19:41:16.000Z", "via": "rest:document", "module": {"name": "modulo-demo", "version": "1.1.0"}},
+        {"metaId": "DemoItem", "version": 1, "snapshot": {"_id": "DemoItem", "scriptAfterSave": "A"}, "operation": "baseline", "changedBy": "sa-1", "changedAt": "2026-12-21T19:41:16.000Z", "via": "rest:document"},
+    ]
+    stub_server.route("GET", "/api/admin/meta/DemoItem/history", {"success": True, "data": entries})
+
+    result = await _client(stub_server).list_meta_history("DemoItem")
+
+    assert result["data"] == entries
+    assert result["data"][0]["module"] == {"name": "modulo-demo", "version": "1.1.0"}
+    assert result["data"][1]["operation"] == "baseline"
+
+
+@pytest.mark.asyncio
 async def test_rollback_meta_posts_the_version_and_reports_the_new_one(stub_server) -> None:
     """Equivalent TS test: src/__test__/api/adminMeta.test.ts (describe('rollbackMeta'))."""
     stub_server.route("POST", "/api/admin/meta/Contact/rollback", {"success": True, "data": {"version": 5, "restoredFrom": 2}})
