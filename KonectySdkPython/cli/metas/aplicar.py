@@ -115,7 +115,9 @@ DICA_422 = "o módulo fica na versão anterior e a próxima aplicação retoma d
 
 
 def _mensagens(erro: KonectyMetaBulkError) -> str:
-    return "; ".join(str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in erro.errors)
+    """As mensagens do Konecty numa linha; sem nenhuma, o status."""
+    mensagens = "; ".join(str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in erro.errors)
+    return mensagens or f"HTTP {erro.status}"
 
 
 def erro_do_lote(
@@ -126,7 +128,7 @@ def erro_do_lote(
     if erro.status == 422:
         return MigracaoFalhouError(f"{_mensagens(erro)}; {DICA_422}")
     if erro.status in (403, 409):
-        mensagem = _mensagens(erro) or f"HTTP {erro.status}"
+        mensagem = _mensagens(erro)
         if _SCRIPT_EXIGE_ADMIN in mensagem:
             mensagem = f"{mensagem}; {DICA_SCRIPT}"
         return LoteRecusadoError(f"o Konecty recusou o lote de metas (HTTP {erro.status}): {mensagem}")
@@ -205,8 +207,17 @@ def logar_plano_do_modulo(plano_modulo: Dict[str, Any]) -> None:
 
 
 async def modulo_em_dia(client: Any, modulo: Dict[str, Any], esperas: Sequence[float], dormir: Dormir) -> bool:
-    """O registro já tem o módulo nesta versão e `ok`? Só então reaplicar não muda nada."""
-    registro = await chamar_com_retry(client.list_modules, "leitura do registro de módulos", esperas, dormir)
+    """O registro já tem o módulo nesta versão e `ok`? Só então reaplicar não muda nada.
+
+    Um 4xx da leitura (PAT sem `metaApply`, sessão vencida) sobe como `LoteRecusadoError`: só o
+    dryRun rodou até aqui, então nada foi gravado.
+    """
+    try:
+        registro = await chamar_com_retry(client.list_modules, "leitura do registro de módulos", esperas, dormir)
+    except KonectyMetaBulkError as erro:
+        raise LoteRecusadoError(
+            f"o Konecty recusou a leitura do registro de módulos (HTTP {erro.status}): {_mensagens(erro)}; nada foi gravado"
+        ) from None
     achado = next((m for m in registro if m.get("name") == modulo["name"]), None)
     return bool(achado) and achado.get("version") == modulo["version"] and achado.get("status") == "ok"
 

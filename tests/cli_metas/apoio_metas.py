@@ -74,6 +74,9 @@ class KonectyFalso:
 
     async def _atender(self, request: web.Request) -> web.Response:
         corpo = await request.json() if request.can_read_body else None
+        return self._responder(request, corpo)
+
+    def _responder(self, request: web.Request, corpo: Any) -> web.Response:
         self.requisicoes.append(
             {"method": request.method, "path": request.path, "json": corpo, "authorization": request.headers.get("Authorization")}
         )
