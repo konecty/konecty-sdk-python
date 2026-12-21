@@ -181,3 +181,15 @@ async def test_unknown_error_code_becomes_failed(stub_server) -> None:
         await _client(stub_server).remove_credential("DemoConta", "conta 1", "github")
 
     assert raised.value.code == "failed"
+
+
+@pytest.mark.asyncio
+async def test_conflict_comes_back_as_credential_conflict(stub_server) -> None:
+    """Equivalent TS test: it('returns a 409 credential-conflict when the credential changed in another request')."""
+    message = "Credential was changed by another request; try again"
+    stub_server.route("PUT", SLOT, {"success": False, "errors": [{"message": message, "code": "credential-conflict"}]}, status=409)
+
+    with pytest.raises(KonectyCredentialError, match=message) as raised:
+        await _client(stub_server).set_credential("DemoConta", "conta 1", "github", {"kind": "apiKey", "apiKey": "fake-api-key-value"})
+
+    assert raised.value.code == "credential-conflict"

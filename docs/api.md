@@ -305,7 +305,7 @@ O SDK utiliza também os seguintes endpoints, expostos como métodos no `Konecty
 
 ## Credenciais de conectores
 
-O Konecty guarda o segredo que o servidor precisa usar (token OAuth com renovação, chave de API) de um campo do tipo `credential`, cifrado fora do registro (ADR-0030 do `konecty/Konecty`, Hub #6111). O registro só mostra a presença `{isSet, kind, updatedAt}`, e o segredo nunca volta ao chamador. Os segmentos do caminho são codificados como o `encodeURIComponent` do SDK TypeScript (`conta 1` → `conta%201`). Toda falha levanta `KonectyCredentialError` (subclasse de `KonectyAPIError`) com `code` de `CREDENTIAL_ERROR_CODES` (`services/credentials.py`), ou `failed`. Token OAuth (agente no `/mcp`) recebe `credential-oauth-forbidden`; usar ou trocar a credencial exige poder editar o registro e o campo.
+O Konecty guarda o segredo que o servidor precisa usar (token OAuth com renovação, chave de API) de um campo do tipo `credential`, cifrado fora do registro (ADR-0030 do `konecty/Konecty`, Hub #6111). O registro só mostra a presença `{isSet, kind, updatedAt}`, e o segredo nunca volta ao chamador. Os segmentos do caminho são codificados como o `encodeURIComponent` do SDK TypeScript (`conta 1` → `conta%201`). Toda falha levanta `KonectyCredentialError` (subclasse de `KonectyAPIError`) com `code` de `CREDENTIAL_ERROR_CODES` (`services/credentials.py`), ou `failed`. Conflito com outra requisição (a credencial ou o registro mudou no meio) responde 409 `credential-conflict`: tente de novo. Token OAuth (agente no `/mcp`) recebe `credential-oauth-forbidden`; usar ou trocar a credencial exige poder editar o registro e o campo.
 
 | Endpoint | Método | Uso no SDK |
 | --- | --- | --- |

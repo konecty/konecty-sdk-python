@@ -26,6 +26,7 @@ CREDENTIAL_ERROR_CODES = (
     "credential-decrypt-failed",
     "credential-oauth-forbidden",
     "credential-forbidden",
+    "credential-conflict",
     "credential-not-found",
     "credential-field-not-found",
     "credential-invalid",
