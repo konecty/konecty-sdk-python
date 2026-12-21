@@ -8,3 +8,4 @@ demo-1	2026-12-21T20:40:11Z
 pr-rascunho	2026-12-21T20:41:04Z
 retorno-1	2026-12-21T22:22:45Z
 demo-aprovada	2026-12-21T22:22:45Z
+qualidade	2026-12-21T22:31:01Z	linhas 178/178=100% ramos 64/64=100%; mutantes 18/18 mortos; cmd: uv run --with coverage coverage run --branch --source=KonectySdkPython/cli/metas -m pytest -q tests/cli_metas && coverage json && cobertura-do-diff.py --base origin/feat/6098-module-migrations --path KonectySdkPython cov.json

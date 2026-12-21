@@ -257,6 +257,28 @@ async def test_registro_que_nao_esta_ok_aplica_de_novo(konecty: KonectyComModulo
 
 
 @pytest.mark.asyncio
+async def test_registro_em_outra_versao_aplica_mesmo_com_o_namespace_em_dia(konecty: KonectyComModulo, v1: Path) -> None:
+    """O `metadataVersion` do Namespace confere, mas o registro ficou em outra versão: aplica."""
+    await aplicar(v1, client(konecty), tenant_env="dev", dormir=Relogio())
+    konecty.registro["modulo-demo"]["version"] = "0.9.0"
+
+    resultado = await aplicar(v1, client(konecty), tenant_env="dev", dormir=Relogio())
+
+    assert resultado.versao_gravada is True
+    assert konecty.registro["modulo-demo"]["version"] == "1.0.0"
+
+
+@pytest.mark.asyncio
+async def test_migracao_a_desfazer_aplica_mesmo_com_o_resto_em_dia(konecty: KonectyComModulo, v1: Path) -> None:
+    await aplicar(v1, client(konecty), tenant_env="dev", dormir=Relogio())
+    konecty.registro["modulo-demo"]["aplicadas"].append("0009-sobra")
+
+    resultado = await aplicar(v1, client(konecty), tenant_env="dev", dormir=Relogio())
+
+    assert resultado.migracoes == ["0009-sobra (down)"]
+
+
+@pytest.mark.asyncio
 async def test_migracao_removida_e_desfeita_e_sai_como_down(
     konecty: KonectyComModulo, v1: Path, repo_cliente: Path, base_dir: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -404,3 +426,11 @@ async def test_cli_linha_final_traz_o_modulo_e_as_migracoes(konecty: KonectyComM
     assert primeira.output.rstrip().endswith(" módulo=modulo-demo@1.0.0 migrações=0001-indice,0002-nivel")
     assert segunda.output.rstrip().endswith(" módulo=modulo-demo@1.0.0 migrações=nenhuma")
     assert "aplicados=0" in segunda.output
+
+
+@pytest.mark.asyncio
+async def test_cli_sem_modulo_a_linha_final_e_a_de_hoje(konecty: KonectyComModulo, artefato_sem_modulo: Path) -> None:
+    resultado = await cli_aplicar(konecty, artefato_sem_modulo)
+    assert resultado.exit_code == 0, resultado.output
+    assert resultado.output.rstrip().endswith("metadataVersion=gravado")
+    assert "módulo=" not in resultado.output

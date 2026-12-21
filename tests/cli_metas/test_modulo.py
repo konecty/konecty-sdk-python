@@ -237,3 +237,16 @@ def test_cli_montar_sem_modulo_nao_fala_de_modulo(repo_cliente: Path, base_dir: 
     ok = CliRunner().invoke(cli, comando)
     assert ok.exit_code == 0, ok.output
     assert "módulo" not in ok.output
+
+
+def test_module_json_conta_no_limite_de_tamanho(repo_cliente: Path, base_dir: Path, tmp_path: Path) -> None:
+    sem = tmp_path / "sem"
+    montar(repo_cliente, "dev", sem, base_dir=base_dir)
+    tamanho_sem_modulo = len((sem / "itens.json").read_bytes()) + len((sem / "namespace.json").read_bytes())
+    com_modulo(repo_cliente)
+    escrever(repo_cliente, "migrations/0001-a.js", "x" * 64)
+    modulo = serializar_modulo(ler_modulo(repo_cliente))
+
+    with pytest.raises(MetasInvalidasError, match=f"artefato com {tamanho_sem_modulo + len(modulo)} bytes"):
+        montar(repo_cliente, "dev", tmp_path / "com", base_dir=base_dir, limite_bytes=tamanho_sem_modulo + len(modulo) - 1)
+    montar(repo_cliente, "dev", tmp_path / "com", base_dir=base_dir, limite_bytes=tamanho_sem_modulo + len(modulo))
