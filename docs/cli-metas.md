@@ -16,6 +16,11 @@ delta/Namespace.json     # Merge Patch sobre o Namespace.json da base
 delta/Namespace.<amb>.json # Merge Patch só do ambiente <amb>, aplicado depois do delta/Namespace.json
 modulos/<Módulo>/...     # módulo só do cliente, árvore completa (ou cópia integral de um naoMigrados)
 env/<ambiente>.env       # CHAVE=valor para os placeholders __CHAVE__, sem segredo
+module.json              # opcional: {"name": "crm-app", "version": "1.2.0"} — o pacote é um módulo
+migrations/              # opcional, só com module.json: uma migração por arquivo, na ordem do id
+  0001-indice-por-nivel.json   # {"up": [operações] | {"script": "…"}, "down"?: idem}
+  0002-nivel-padrao.js         # up em script
+  0002-nivel-padrao.down.js    # down do .js, opcional
 ```
 
 ```yaml
@@ -44,6 +49,24 @@ Regras do delta:
   (uma fila que só existe em prod, chaves presentes só num deles): o `__X__` do `env/<ambiente>.env` troca só
   texto. O arquivo de outro ambiente é ignorado.
 
+## Módulo e migrações
+
+Com `module.json` na raiz, o pacote é um **módulo** do Konecty (`POST /api/document` com `module`;
+`GET /api/modules` mostra o registro). O CLI não executa migração: monta e envia, e quem executa é o
+Konecty, na ordem do id, depois de gravar as metas.
+
+- `name` segue `^[a-z][a-z0-9-]*$`; `core` e `seed` são reservados. `version` é `x.y.z` e vem só do
+  `module.json` (não do `versao` do `metadados.yaml` nem da tag da imagem).
+- O id da migração é o nome do arquivo sem extensão, `^\d{4}-[a-z0-9-]+$`. O passo é uma lista de
+  operações declarativas ou `{"script": "…"}`. Migração editada depois de aplicada dá 409 no Konecty:
+  corrija com uma migração nova.
+- O `montar` recusa, citando o arquivo: `module.json` com nome ou versão inválidos, `migrations/` sem
+  `module.json`, id repetido (`0001-x.json` e `0001-x.js`), nome fora do padrão, `.down.js` sem o `.js`,
+  JSON inválido, `up` ausente ou chave além de `up`/`down`.
+- Migração `script` exige token de admin: com o PAT `metaApply` do Job, o Konecty responde 403 e o
+  `aplicar` acrescenta `; migração com script exige token de admin`.
+- Placeholders `__X__` dentro das migrações não são resolvidos. `deriva` e `diff` ignoram o módulo.
+
 ## Comandos
 
 | Comando | O que faz |
@@ -52,7 +75,7 @@ Regras do delta:
 | `metas gerar-delta <base-dir> <cópia> --saida <repo> --cliente X --base <tag>` | Migração inicial: escreve `delta/`, `modulos/` e `metadados.yaml` a partir de uma cópia completa. Garante `montar(gerar-delta(base, cópia)) == cópia`. Não migra o `Namespace.json` (segredos) |
 | `metas linter <repo> [--base-dir D]` | Erro para patch que repete a base, `null` em chave que a base não tem, campo novo de `document` sem `type` (em `access` o campo é permissão e não leva `type`) e módulo de `modulos/` com nome da base fora de `naoMigrados`; aviso para lista igual à da base. Sai com 1 se houver erro |
 | `metas diff <dist-a> <dist-b> [--markdown]` | Diff por documento e chave (`fields.<campo>`, hooks marcados). `--markdown` para comentário de PR |
-| `metas aplicar <dist> [--url URL]` | Confere sha256 e `ambiente` contra `TENANT_ENV` (código 2, nada enviado); `dryRun` com `namespacePatch` (`namespace.json` + `metadataVersion`); nenhum item a criar ou alterar e `plan.namespace.keys` vazio: `aplicados=0`; senão aplica só o que mudou com `hookMode: 'replace'` e o mesmo `namespacePatch` mais `metadataAplicacao`. 5xx/rede: 3 novas tentativas (5, 15, 45 s). 400: erros mapeados para `_id` e arquivo (código 1) |
+| `metas aplicar <dist> [--url URL]` | Confere sha256 e `ambiente` contra `TENANT_ENV` (código 2, nada enviado); `dryRun` com `namespacePatch` (`namespace.json` + `metadataVersion`); nenhum item a criar ou alterar e `plan.namespace.keys` vazio: `aplicados=0`; senão aplica só o que mudou com `hookMode: 'replace'` e o mesmo `namespacePatch` mais `metadataAplicacao`. 5xx/rede: 3 novas tentativas (5, 15, 45 s). 400: erros mapeados para `_id` e arquivo (código 1). Com módulo: `module` vai no `dryRun` e na aplicação, o log mostra `dryRun: módulo <name> <version>: pendentes <ids> \| nenhuma; a desfazer <ids>`, a aplicação leva **todos** os itens (o registro do módulo lista as metas do request) e `aplicados=0` só sai se, além disso, não há pendentes nem a desfazer e `GET /api/modules` mostra o módulo nessa versão com `ok`. A linha final ganha `módulo=<name>@<version> migrações=<ids>\|nenhuma`. 403 e 409 (trava, migração editada, volta sem `down`): código 1, sem nova tentativa. 422 (metas gravadas, migração falhou): **código 3**; o módulo fica na versão anterior e a próxima aplicação retoma da migração que falhou |
 | `metas deriva <dist> [--url URL] [--tenant T]` | Só `dryRun`. Imprime `konecty_metadata_drift_documents{tenant="T"} N` (linha para o Loki virar métrica) e a lista por documento e chave |
 
 Variáveis de ambiente de `aplicar` e `deriva`: `KONECTY_URL` (ou `--url`), `KONECTY_TOKEN` (PAT de
@@ -69,13 +92,16 @@ para `aplicar` e `deriva`, não para `montar`). No Job: `args: [metas, aplicar, 
 ```
 itens.json       # MetaObject[] completos, hooks embutidos, placeholders resolvidos, por _id
 namespace.json   # patch do Namespace (sem _id, type, ns, que o core recusa no namespacePatch)
+module.json      # só com módulo: o campo `module` do apply, {name, version, migrations: [{id, up, down?}]}
 manifesto.json   # cliente, versaoCliente, base, konectyMin, ambiente, deltaBytes, deltaPct,
                  # naoMigrados, removidos, documentos {_id: sha256}, origens {_id: [arquivo]},
-                 # sha256Total
+                 # sha256Total, modulo? {name, version, migracoes: [ids]}
 ```
 
-- `sha256Total` = sha256 de `itens.json`, seguido de `namespace.json`, de `\n` e do `ambiente`. Com o
-  ambiente no hash, editar só o `ambiente` do manifesto não leva um artefato de dev a prod. O de cada documento é o do JSON
+- `sha256Total` = sha256 de `itens.json`, seguido de `namespace.json`, de `\n` e do `ambiente` e, só
+  quando há módulo, de `\n` e do `module.json`. Com o
+  ambiente no hash, editar só o `ambiente` do manifesto não leva um artefato de dev a prod; com o módulo,
+  uma migração editada depois do `montar` sai com código 2. Artefato sem módulo mantém o hash de antes. O de cada documento é o do JSON
   canônico (chaves ordenadas, sem espaço, UTF-8).
 - `deltaBytes` soma os bytes dos arquivos do delta que existem na base; `deltaPct` é a razão sobre
   os bytes desses mesmos arquivos na base (emenda E1).
