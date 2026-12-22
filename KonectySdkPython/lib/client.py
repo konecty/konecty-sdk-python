@@ -481,7 +481,7 @@ class KonectyClient:
         200 User ids. The broker's User id is ``result["user"]["user"]["_id"]``.
 
         Raises KonectyAPIError with the server's ``errors``; when nobody matches,
-        ``errors[0]["code"]`` is ``QUEUE_NO_ELIGIBLE_USER``.
+        ``error.args[0][0]["code"]`` is ``QUEUE_NO_ELIGIBLE_USER``.
         """
         return await self._queue.get_next_on_queue(
             queue_id, active=active, queue_status=queue_status, exclude=exclude
