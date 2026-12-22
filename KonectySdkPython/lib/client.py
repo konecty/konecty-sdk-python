@@ -32,6 +32,7 @@ from .services.mcp_status import McpStatusService
 from .services.pat import PatService
 from .services.pivot_jobs import PivotJobsService
 from .services.query import QueryResult, QueryService
+from .services.queue import QueueService, QueueStatus
 from .services.stream import FindStreamResult, StreamService
 from .services.subscriptions import SubscriptionsService
 from .types import KonectyDateTime, KonectyDict, KonectyUpdateId
@@ -456,6 +457,35 @@ class KonectyClient:
     ) -> Any:
         """Set queue on records."""
         return await self._change_user.set_queue(module, ids, queue)
+
+    @property
+    def _queue(self) -> QueueService:
+        if not hasattr(self, "_queue_service"):
+            self._queue_service = QueueService(self)
+        return self._queue_service
+
+    async def get_next_on_queue(
+        self,
+        queue_id: str,
+        *,
+        active: Optional[bool] = None,
+        queue_status: Optional[List[QueueStatus]] = None,
+        exclude: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Next broker of a queue (GET /rest/data/Queue/queue/next/{queue_id}).
+
+        Simultaneous calls get distinct turns. The filters skip whoever does not match
+        without costing them their turn: ``active`` is the QueueUser's own flag,
+        ``queue_status`` a list of ``Available``/``Busy``/``Paused`` and ``exclude`` up to
+        200 User ids. The broker's User id is ``result["user"]["user"]["_id"]``.
+
+        Raises KonectyAPIError with the server's ``errors``; when nobody matches,
+        ``error.args[0][0]["code"]`` is ``QUEUE_NO_ELIGIBLE_USER``.
+        """
+        return await self._queue.get_next_on_queue(
+            queue_id, active=active, queue_status=queue_status, exclude=exclude
+        )
 
     @property
     def _auth(self) -> AuthService:
