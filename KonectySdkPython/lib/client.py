@@ -620,12 +620,14 @@ class KonectyClient:
         hook_mode: Optional[Literal["preserve", "replace"]] = None,
         namespace_patch: Optional[Dict[str, Any]] = None,
         module: Optional[MetaModule] = None,
+        overwrite: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Admin ou SA com `metaApply`: aplica um lote de metadados numa transação (POST /api/document).
 
         `dry_run=True` devolve `plan` sem gravar. `module` versiona o lote e roda migrações; a
-        resposta traz `module` (ver `AdminService.apply_meta_bulk`). Erros sobem como `KonectyMetaBulkError` com
+        resposta traz `module` (ver `AdminService.apply_meta_bulk`). Com `module`, o `dry_run` traz
+        `plan.tenantChanged` e o apply real recusa com 409 `TENANT_CHANGED` até `overwrite` listar essas metas. Erros sobem como `KonectyMetaBulkError` com
         `status` e `errors`. Ver `AdminService.apply_meta_bulk`.
         """
         return await self._admin.apply_meta_bulk(
@@ -635,6 +637,7 @@ class KonectyClient:
             hook_mode=hook_mode,
             namespace_patch=namespace_patch,
             module=module,
+            overwrite=overwrite,
         )
 
     async def list_modules(self) -> List[ModuleRecord]:

@@ -298,11 +298,12 @@ class AdminService(BaseService):
         hook_mode: Optional[HookMode] = None,
         namespace_patch: Optional[Dict[str, Any]] = None,
         module: Optional[MetaModule] = None,
+        overwrite: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         POST /api/document — aplica um lote de metadados numa transação.
 
-        Wire body: ``{items, deleteRemoved?, dryRun?, hookMode?, namespacePatch?, module?}``; opção ``None``
+        Wire body: ``{items, deleteRemoved?, dryRun?, hookMode?, namespacePatch?, module?, overwrite?}``; opção ``None``
         fica fora do corpo e o servidor usa o padrão (``deleteRemoved`` falso, ``hookMode``
         ``'preserve'``).
 
@@ -316,6 +317,12 @@ class AdminService(BaseService):
         o lote como módulo e roda as migrações pendentes depois dos metadados. A resposta ganha
         ``module``: ``{name, version, previousVersion, migrations: [{id, direction}]}`` numa aplicação
         real, ou ``{name, version, pending: [ids], undo: [ids]}`` com ``dry_run=True``.
+
+        Com ``module``, o servidor compara cada meta com o que a última aplicação do módulo deixou (#6324): o
+        ``dry_run`` traz ``plan.tenantChanged: [{_id, keys, since}]`` (:class:`TenantChange`), e o apply real
+        recusa com 409 ``{errors: [{code: "TENANT_CHANGED", message}]}`` até receber ``overwrite`` com os
+        ``_id`` dessas metas. O ``code`` chega intacto em ``errors[0]["code"]`` (:data:`TENANT_CHANGED`), e é ele
+        que separa esse 409 dos outros (trava e versão), que chegam como ``{error}``, sem ``code``.
 
         Operação declarativa sobre o documento ``User`` é recusada com 400 ("module.migrations.N.up...: document User is not allowed in a migration").
 
@@ -343,6 +350,8 @@ class AdminService(BaseService):
             payload["namespacePatch"] = namespace_patch
         if module is not None:
             payload["module"] = module
+        if overwrite is not None:
+            payload["overwrite"] = overwrite
 
         try:
             status, text = await request_raw(self._client, "POST", META_BULK_PATH, json=payload)
