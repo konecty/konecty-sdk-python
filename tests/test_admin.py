@@ -702,6 +702,41 @@ async def test_upsert_meta_omits_preserved_hooks_on_an_older_deployment(stub_ser
 
 
 @pytest.mark.asyncio
+async def test_upsert_meta_reports_the_search_index_actions(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should report the search index actions in data.searchIndexes'."""
+    search_indexes = [{"document": "DemoChunk", "name": "demo_palavra", "action": "created"}]
+    stub_server.route(
+        "PUT",
+        "/api/admin/meta/DemoChunk/document",
+        {
+            "success": True,
+            "data": {"matchedCount": 1, "modifiedCount": 1, "upsertedCount": 0, "versioned": True, "version": 5, "searchIndexes": search_indexes},
+        },
+    )
+
+    result = await _client(stub_server).upsert_meta("DemoChunk", "document", {})
+
+    assert result["data"]["searchIndexes"] == search_indexes
+
+
+@pytest.mark.asyncio
+async def test_upsert_meta_surfaces_the_search_index_code(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should surface the 422 search-index code'."""
+    message = "DemoChunk declara índices de busca e este Mongo não tem mongot"
+    stub_server.route(
+        "PUT",
+        "/api/admin/meta/DemoChunk/document",
+        {"success": False, "errors": [{"message": message, "code": "search-index"}]},
+        status=422,
+    )
+
+    with pytest.raises(KonectyAPIError) as exc:
+        await _client(stub_server).upsert_meta("DemoChunk", "document", {})
+
+    assert exc.value.args[0] == [{"message": message, "code": "search-index"}]
+
+
+@pytest.mark.asyncio
 async def test_upsert_meta_surfaces_the_read_only_config_code(stub_server) -> None:
     """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should surface the 409 read-only-config code'."""
     stub_server.route(
