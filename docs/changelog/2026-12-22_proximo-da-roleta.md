@@ -5,4 +5,4 @@
 - Os filtros pulam quem não passa sem tirar a vez de ninguém. Quando ninguém passa, levanta `KonectyAPIError` com
   `error.args[0][0]["code"] == "QUEUE_NO_ELIGIBLE_USER"`.
 - Os filtros exigem um Konecty que os conheça; um servidor anterior os ignora e devolve o próximo da fila.
-- A URL é a mesma do SDK TypeScript, byte a byte: `tests/test_queue.py` e `src/__test__/api/queue.test.ts` usam o mesmo vetor.
+- A URL é a mesma do SDK TypeScript, byte a byte (salvo apóstrofo, que não existe em `_id`): `tests/test_queue.py` e `src/__test__/api/queue.test.ts` usam o mesmo vetor.
