@@ -4,6 +4,7 @@ import json
 import logging
 from datetime import datetime
 from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Union, cast
+from urllib.parse import quote
 
 import aiohttp
 
@@ -22,7 +23,7 @@ from .http import request as _http_request
 from .serialization import json_serial
 from .services.admin import AdminService
 from .services.aggregation import AggregationService
-from .services.auth import AuthService
+from .services.auth import _ENCODE_URI_COMPONENT_SAFE, AuthService
 from .services.change_user import ChangeUserService
 from .services.comments import CommentsService
 from .services.export import ExportService
@@ -938,6 +939,39 @@ class KonectyClient:
             response.raise_for_status()
             data = result.get("data") or []
             return cast(List[KonectyDict], data)
+
+    async def undo_dream_item(self, activity_id: str, item_id: str) -> KonectyDict:
+        """Desfaz um item do relatório do dream: POST /rest/dream-report/{activity_id}/items/{item_id}/undo.
+
+        Espelha `undoDreamItem` do SDK TypeScript. Só o dono do relatório desfaz. Devolve o
+        item desfeito (com `undoneAt` e `undoneBy`). O servidor recusa com `{success: false,
+        errors}` e o `code` (NOT_FOUND, FORBIDDEN, VALIDATION_ERROR), em geral com HTTP 200:
+        isso vira `KonectyAPIError` com os mesmos `errors`. Os ids vão codificados como o
+        `encodeURIComponent` do TS.
+        """
+        path = "/rest/dream-report/{}/items/{}/undo".format(
+            quote(activity_id, safe=_ENCODE_URI_COMPONENT_SAFE),
+            quote(item_id, safe=_ENCODE_URI_COMPONENT_SAFE),
+        )
+        async with (
+            aiohttp.ClientSession() as session,
+            session.post(
+                f"{self.base_url}{path}",
+                headers={"Authorization": self.headers["Authorization"]},
+            ) as response,
+        ):
+            # Mesma ordem do `find`: corpo primeiro, status depois. Ver `find`.
+            result = await _read_json_body(response)
+            if result is None:
+                response.raise_for_status()
+                raise KonectyAPIError(f"{response.status} {response.reason}")
+            if not result.get("success", False):
+                errors = result.get("errors", [])
+                logger.error(errors)
+                raise_for_konecty_errors(errors)
+            response.raise_for_status()
+            data = result.get("data") or {}
+            return cast(KonectyDict, data.get("item"))
 
     async def find_one(
         self, module: str, filter_params: KonectyFilter
