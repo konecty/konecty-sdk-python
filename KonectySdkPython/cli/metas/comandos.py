@@ -7,7 +7,7 @@ import logging
 import os
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 import click
 
@@ -16,7 +16,7 @@ from ...lib.client import KonectyClient
 from .aplicar import aplicar
 from .deriva import deriva
 from .diff import diff
-from .erros import AplicacaoRecusadaError, LoteRecusadoError, MetasInvalidasError, MigracaoFalhouError
+from .erros import AlteradoNoTenantError, AplicacaoRecusadaError, LoteRecusadoError, MetasInvalidasError, MigracaoFalhouError
 from .gerar_delta import gerar_delta
 from .linter import linter
 from .montar import BASE_REPO_PADRAO, montar, obter_base
@@ -157,22 +157,40 @@ def _configurar_log() -> None:
 @metas_group.command(name="aplicar")
 @click.argument("pasta", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option("--url", default=None, help="URL do Konecty (padrão: KONECTY_URL)")
-def aplicar_command(pasta: Path, url: Optional[str]) -> None:
+@click.option(
+    "--sobrescrever",
+    "sobrescrever",
+    multiple=True,
+    metavar="_ID",
+    help="Sobrescreve a meta que o tenant alterou desde a última aplicação do módulo (repita por meta).",
+)
+def aplicar_command(pasta: Path, url: Optional[str], sobrescrever: Tuple[str, ...]) -> None:
     """Aplica o artefato de PASTA no tenant (token em KONECTY_TOKEN, ambiente em TENANT_ENV).
 
     Sai com 2 quando o sha256 ou o ambiente não conferem (nada é enviado), com 1 quando o
     Konecty recusa o lote ou não responde depois das tentativas e com 3 quando as metas foram
-    gravadas mas uma migração do módulo falhou (a próxima aplicação retoma dela).
+    gravadas mas uma migração do módulo falhou (a próxima aplicação retoma dela). Sai com 4, sem
+    gravar, quando o tenant alterou metas do módulo desde a última aplicação e elas não vieram em
+    --sobrescrever.
     """
     _configurar_log()
     client = _client_do_ambiente(url)
     try:
         resultado = asyncio.run(
-            aplicar(pasta, client, tenant_env=os.environ.get("TENANT_ENV"), origem=os.environ.get("GIT_COMMIT"))
+            aplicar(
+                pasta,
+                client,
+                tenant_env=os.environ.get("TENANT_ENV"),
+                origem=os.environ.get("GIT_COMMIT"),
+                sobrescrever=sobrescrever,
+            )
         )
     except AplicacaoRecusadaError as erro:
         click.echo(f"Erro: {erro}", err=True)
         raise SystemExit(2) from None
+    except AlteradoNoTenantError as erro:
+        click.echo(f"Erro: {erro}", err=True)
+        raise SystemExit(4) from None
     except MigracaoFalhouError as erro:
         click.echo(f"Erro: {erro}", err=True)
         raise SystemExit(3) from None

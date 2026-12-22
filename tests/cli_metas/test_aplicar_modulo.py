@@ -21,8 +21,8 @@ from apoio_metas import TOKEN, KonectyFalso, escrever
 from click.testing import CliRunner
 
 from KonectySdkPython.cli import cli
-from KonectySdkPython.cli.metas.aplicar import DICA_422, DICA_SCRIPT, aplicar
-from KonectySdkPython.cli.metas.erros import LoteRecusadoError, MigracaoFalhouError
+from KonectySdkPython.cli.metas.aplicar import DICA_422, DICA_SCRIPT, DICA_SOBRESCREVER, aplicar
+from KonectySdkPython.cli.metas.erros import AlteradoNoTenantError, LoteRecusadoError, MigracaoFalhouError
 from KonectySdkPython.cli.metas.montar import montar
 from KonectySdkPython.lib.client import KonectyClient
 
@@ -41,6 +41,11 @@ class KonectyComModulo(KonectyFalso):
         self.recusa: Optional[tuple] = None
         #: Status devolvidos em ordem pelo `GET /api/modules` antes de responder.
         self.falhas_registro: List[int] = []
+        #: Como o Konecty do #6324: `plan.tenantChanged` no dryRun e 409 TENANT_CHANGED na aplicação
+        #: enquanto alguma não vier em `overwrite`.
+        self.alteradas: List[Dict[str, Any]] = []
+        #: Alteradas que só aparecem na aplicação (o tenant editou entre o dryRun e a aplicação).
+        self.alteradas_depois_do_dry_run: List[Dict[str, Any]] = []
         self.app = web.Application()
         self.app.router.add_route("*", "/{tail:.*}", self._atender_modulo)
 
@@ -75,7 +80,23 @@ class KonectyComModulo(KonectyFalso):
             resposta = self._responder(request, corpo)
             if resposta.status != 200:
                 return resposta
-            return web.json_response({**json.loads(resposta.body), "module": plano})
+            corpo_simulado = json.loads(resposta.body)
+            corpo_simulado["plan"]["tenantChanged"] = self.alteradas
+            return web.json_response({**corpo_simulado, "module": plano})
+        sem_decisao = [
+            a for a in self.alteradas + self.alteradas_depois_do_dry_run if a["_id"] not in (corpo.get("overwrite") or [])
+        ]
+        if sem_decisao:
+            self.requisicoes.append({"method": "POST", "path": request.path, "json": corpo, "authorization": None})
+            erros = [
+                {
+                    "code": "TENANT_CHANGED",
+                    "message": f"{a['_id']}: alterado no tenant desde a última aplicação ({a['since']}) em "
+                    f"{', '.join(a['keys'])}; envie overwrite {json.dumps([a['_id']])} para sobrescrever",
+                }
+                for a in sem_decisao
+            ]
+            return web.json_response({"success": False, "errors": erros}, status=409)
         if self.recusa is not None:
             self.requisicoes.append({"method": "POST", "path": request.path, "json": corpo, "authorization": None})
             status, texto = self.recusa
@@ -154,11 +175,11 @@ def todos_os_ids(pasta: Path) -> List[str]:
     return sorted(i["_id"] for i in json.loads((pasta / "itens.json").read_text("utf-8")))
 
 
-async def cli_aplicar(konecty: KonectyFalso, pasta: Path):
+async def cli_aplicar(konecty: KonectyFalso, pasta: Path, *extra: str):
     return await asyncio.to_thread(
         CliRunner().invoke,
         cli,
-        ["metas", "aplicar", str(pasta), "--url", konecty.base_url],
+        ["metas", "aplicar", str(pasta), "--url", konecty.base_url, *extra],
         env={"KONECTY_TOKEN": TOKEN, "TENANT_ENV": "dev"},
     )
 
@@ -434,3 +455,83 @@ async def test_cli_sem_modulo_a_linha_final_e_a_de_hoje(konecty: KonectyComModul
     assert resultado.exit_code == 0, resultado.output
     assert resultado.output.rstrip().endswith("metadataVersion=gravado")
     assert "módulo=" not in resultado.output
+
+
+# ------------------------------------------------------------------ #6324: meta alterada no tenant
+
+ALTERADA = {"_id": "Product", "keys": ["menuSorter", "scriptAfterSave"], "since": "modulo-demo@1.0.0"}
+
+
+@pytest.mark.asyncio
+async def test_meta_alterada_no_tenant_recusa_antes_de_gravar(
+    konecty: KonectyComModulo, v1: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    konecty.alteradas = [ALTERADA]
+
+    with caplog.at_level(logging.INFO, logger="konecty.cli.metas.aplicar"):
+        with pytest.raises(AlteradoNoTenantError) as erro:
+            await aplicar(v1, client(konecty), tenant_env="dev", dormir=Relogio())
+
+    assert str(erro.value) == (
+        "metas alteradas no tenant desde a última aplicação do módulo: Product (menuSorter, scriptAfterSave, "
+        f"desde modulo-demo@1.0.0); {DICA_SOBRESCREVER} (--sobrescrever Product); nada foi gravado"
+    )
+    assert "dryRun: Product alterado no tenant desde modulo-demo@1.0.0 em menuSorter, scriptAfterSave" in caplog.text
+    assert konecty.escritas == []
+
+
+@pytest.mark.asyncio
+async def test_sobrescrever_leva_overwrite_e_aplica(konecty: KonectyComModulo, v1: Path) -> None:
+    konecty.alteradas = [ALTERADA]
+
+    resultado = await aplicar(v1, client(konecty), tenant_env="dev", sobrescrever=["Product", "Product"], dormir=Relogio())
+
+    assert konecty.escritas[0]["overwrite"] == ["Product"]
+    assert resultado.versao_gravada is True
+
+
+@pytest.mark.asyncio
+async def test_sobrescrever_so_parte_recusa_a_que_falta(konecty: KonectyComModulo, v1: Path) -> None:
+    konecty.alteradas = [ALTERADA, {"_id": "Contact", "keys": ["label"], "since": "modulo-demo@1.0.0"}]
+
+    with pytest.raises(AlteradoNoTenantError, match=r"Contact \(label, desde modulo-demo@1.0.0\); .*\(--sobrescrever Contact\)"):
+        await aplicar(v1, client(konecty), tenant_env="dev", sobrescrever=["Product"], dormir=Relogio())
+
+    assert konecty.escritas == []
+
+
+@pytest.mark.asyncio
+async def test_sem_meta_alterada_o_overwrite_fica_fora_do_corpo(konecty: KonectyComModulo, v1: Path) -> None:
+    await aplicar(v1, client(konecty), tenant_env="dev", dormir=Relogio())
+
+    assert "overwrite" not in konecty.escritas[0]
+
+
+@pytest.mark.asyncio
+async def test_409_tenant_changed_da_aplicacao_sobe_como_alterado_no_tenant(konecty: KonectyComModulo, v1: Path) -> None:
+    """O tenant editou entre o dryRun e a aplicação: o 409 do Konecty sobe igual, sem nova tentativa."""
+    konecty.alteradas_depois_do_dry_run = [ALTERADA]
+    relogio = Relogio()
+
+    with pytest.raises(AlteradoNoTenantError) as erro:
+        await aplicar(v1, client(konecty), tenant_env="dev", dormir=relogio)
+
+    assert str(erro.value) == (
+        "o Konecty recusou o lote de metas (HTTP 409): Product: alterado no tenant desde a última aplicação "
+        '(modulo-demo@1.0.0) em menuSorter, scriptAfterSave; envie overwrite ["Product"] para sobrescrever; nada foi gravado'
+    )
+    assert relogio.esperas == []
+
+
+@pytest.mark.asyncio
+async def test_cli_meta_alterada_sai_com_4_e_com_sobrescrever_aplica(konecty: KonectyComModulo, v1: Path) -> None:
+    konecty.alteradas = [ALTERADA]
+
+    recusado = await cli_aplicar(konecty, v1)
+    aplicado = await cli_aplicar(konecty, v1, "--sobrescrever", "Product")
+
+    assert recusado.exit_code == 4
+    assert "Erro: metas alteradas no tenant" in recusado.output and "--sobrescrever Product" in recusado.output
+    assert TOKEN not in recusado.output
+    assert aplicado.exit_code == 0, aplicado.output
+    assert konecty.escritas[-1]["overwrite"] == ["Product"]

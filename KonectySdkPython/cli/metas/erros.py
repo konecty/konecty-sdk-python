@@ -16,6 +16,11 @@ class LoteRecusadoError(Exception):
     nada foi gravado."""
 
 
+class AlteradoNoTenantError(Exception):
+    """O tenant alterou metas do módulo desde a última aplicação e o lote as sobrescreveria (#6324).
+    Nada foi gravado: a aplicação só segue com `--sobrescrever` para cada uma."""
+
+
 class MigracaoFalhouError(Exception):
     """O Konecty gravou as metas, mas uma migração do módulo falhou (422). Ao contrário do
     `LoteRecusadoError`, algo foi gravado: o módulo fica na versão anterior e o próximo apply

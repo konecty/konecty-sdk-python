@@ -16,6 +16,12 @@ registro do módulo a partir dos `items`. Só não aplica quando nada muda e o r
 (`GET /api/modules`) já tem o módulo nessa versão, `ok`. 422 (metas gravadas, migração falhou) sobe
 como `MigracaoFalhouError`; 403 e 409 não se tentam de novo.
 
+Meta alterada no tenant (#6324): com módulo, o dryRun traz `plan.tenantChanged`, as metas que o tenant
+mudou desde a última aplicação do módulo e que o artefato sobrescreveria. Cada uma sai no log, e a
+aplicação só segue quando todas vêm em `sobrescrever` (`--sobrescrever <_id>`), que vai ao Konecty como
+`overwrite`; senão sobe `AlteradoNoTenantError` antes de gravar. O 409 `TENANT_CHANGED` da aplicação (o
+tenant editou entre o dryRun e a aplicação) sobe igual.
+
 O token vai só no header `Authorization` do `KonectyClient`: nunca em log nem em mensagem.
 """
 
@@ -31,7 +37,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from ...lib.exceptions import KonectyMetaBulkError
 from .artefato import Artefato, ler_artefato, sha256_documento
-from .erros import AplicacaoRecusadaError, LoteRecusadoError, MigracaoFalhouError
+from ...lib.feature_types.modules import TENANT_CHANGED
+from .erros import AlteradoNoTenantError, AplicacaoRecusadaError, LoteRecusadoError, MigracaoFalhouError
 
 logger = logging.getLogger("konecty.cli.metas.aplicar")
 
@@ -112,6 +119,8 @@ _SCRIPT_EXIGE_ADMIN = "passo script exige admin"
 DICA_SCRIPT = "migração com script exige token de admin"
 #: O que vale depois de um 422: as metas ficaram, a migração que falhou volta no próximo apply.
 DICA_422 = "o módulo fica na versão anterior e a próxima aplicação retoma dessa migração"
+#: O que fazer com a meta alterada no tenant: decidir, meta a meta, sobrescrever.
+DICA_SOBRESCREVER = "para sobrescrever, rode de novo com --sobrescrever"
 
 
 def _mensagens(erro: KonectyMetaBulkError) -> str:
@@ -127,6 +136,8 @@ def erro_do_lote(
     `MigracaoFalhouError`; 403 de script ganha a dica do token de admin."""
     if erro.status == 422:
         return MigracaoFalhouError(f"{_mensagens(erro)}; {DICA_422}")
+    if erro.status == 409 and erro.errors and all(isinstance(e, dict) and e.get("code") == TENANT_CHANGED for e in erro.errors):
+        return AlteradoNoTenantError(f"o Konecty recusou o lote de metas (HTTP 409): {_mensagens(erro)}; nada foi gravado")
     if erro.status in (403, 409):
         mensagem = _mensagens(erro)
         if _SCRIPT_EXIGE_ADMIN in mensagem:
@@ -206,6 +217,29 @@ def logar_plano_do_modulo(plano_modulo: Dict[str, Any]) -> None:
     logger.info(linha)
 
 
+def recusar_alteradas_no_tenant(alteradas: Sequence[Dict[str, Any]], sobrescrever: Sequence[str]) -> None:
+    """Loga cada meta alterada no tenant e recusa as que não vieram em `sobrescrever`."""
+    for mudanca in alteradas:
+        logger.warning(
+            "dryRun: %s alterado no tenant desde %s em %s",
+            mudanca.get("_id"),
+            mudanca.get("since"),
+            ", ".join(mudanca.get("keys") or []),
+        )
+    decididas = set(sobrescrever)
+    pendentes = [m for m in alteradas if str(m.get("_id")) not in decididas]
+    if not pendentes:
+        return
+    metas = "; ".join(
+        f"{m.get('_id')} ({', '.join(m.get('keys') or [])}, desde {m.get('since')})" for m in pendentes
+    )
+    opcoes = " ".join(f"--sobrescrever {m.get('_id')}" for m in pendentes)
+    raise AlteradoNoTenantError(
+        f"metas alteradas no tenant desde a última aplicação do módulo: {metas}; {DICA_SOBRESCREVER} "
+        f"({opcoes}); nada foi gravado"
+    )
+
+
 async def modulo_em_dia(client: Any, modulo: Dict[str, Any], esperas: Sequence[float], dormir: Dormir) -> bool:
     """O registro já tem o módulo nesta versão e `ok`? Só então reaplicar não muda nada.
 
@@ -236,6 +270,7 @@ async def aplicar(
     *,
     tenant_env: Optional[str],
     origem: Optional[str] = None,
+    sobrescrever: Sequence[str] = (),
     esperas: Sequence[float] = ESPERAS_PADRAO,
     dormir: Optional[Dormir] = None,
     agora: Optional[Callable[[], datetime]] = None,
@@ -278,6 +313,7 @@ async def aplicar(
     plano_modulo = simulado.get("module") or {}
     if modulo is not None:
         logar_plano_do_modulo(plano_modulo)
+    recusar_alteradas_no_tenant(plano.get("tenantChanged") or [], sobrescrever)
 
     mudados = criados + atualizados
     resultado = ResultadoAplicacao(
@@ -311,6 +347,7 @@ async def aplicar(
                 hook_mode="replace",
                 namespace_patch=patch_namespace,
                 module=modulo,
+                overwrite=sorted(set(sobrescrever)) or None,
             ),
             "aplicação do lote",
             esperas,
