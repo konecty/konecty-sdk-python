@@ -106,3 +106,24 @@ def test_le_a_mensagem_real_do_roteiro_da_demo() -> None:
     assert evento.actor == KonectyEventActor(kind="user", id="HgshHhoRvx3hH7oFY", name="Ana", via="session", impersonated_by=None)
     assert evento.data == {"_id": "8q4DKyAHtHqJsarD7", "phone": [{"countryCode": 55, "phoneNumber": "5199990000"}]}
 
+
+
+def test_le_o_user_create_da_regra_que_observa_outro_documento() -> None:
+    """TS: it('lê o create de User que a regra de outro documento mandou à fila').
+
+    Passo 10 do roteiro do Konecty #6480 (``scripts/e2e/6480-regra-observa-documento.mjs``): a regra
+    ``events[]`` da meta ``Brain`` de um módulo observa ``User`` (``document: "User"``), e a criação do Davi
+    chega com ``metaName`` igual ao documento observado. O mesmo arquivo está em
+    ``src/__test__/events/fixtures/`` do SDK TS.
+    """
+    corpo = (Path(__file__).parent / "fixtures" / "evento-6480-user-create.json").read_bytes()
+    evento = parse_konecty_event(corpo)
+    assert (evento.meta_name, evento.operation) == ("User", "create")
+    assert evento.event_id == "1dee4cde-f031-4f5a-8ee5-b04ef8222ecf"
+    assert evento.occurred_at == "2026-12-22T17:48:36.918Z"
+    assert evento.tenant == "konecty"
+    assert evento.schema_version == 1
+    assert evento.actor == KonectyEventActor(kind="user", id="r45oAH46qXE6LGamZ", name="Administrador", via="session", impersonated_by=None)
+    assert evento.full is not None
+    assert (evento.full["_id"], evento.full["username"]) == ("z3KS6ZbHbf9EmpphE", "davi")
+    assert "services" not in evento.full
