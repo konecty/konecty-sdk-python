@@ -24,8 +24,8 @@ ActorVia = Literal["session", "oauth", "pat"]
 class KonectyEventImpersonator:
     """O suporte que agiu em nome da pessoa (impersonate)."""
 
-    id: str
-    name: str
+    id: Optional[str]
+    name: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ def _parse_actor(value: Any) -> Optional[KonectyEventActor]:
         name=_text_or_none(value.get("name")),
         via=_text_or_none(value.get("via")),  # type: ignore[arg-type]
         impersonated_by=(
-            KonectyEventImpersonator(id=str(impersonator.get("_id")), name=str(impersonator.get("name")))
+            KonectyEventImpersonator(id=_text_or_none(impersonator.get("_id")), name=_text_or_none(impersonator.get("name")))
             if isinstance(impersonator, dict)
             else None
         ),

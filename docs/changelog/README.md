@@ -4,6 +4,7 @@ Histórico de alterações do Konecty SDK Python. Cada entrada é um arquivo mar
 
 ## Índice por data
 
+- [2026-12-23 — Envelope do evento (`parse_konecty_event`)](2026-12-23_envelope-do-evento.md)
 - [2026-12-22 — Próximo da roleta (`get_next_on_queue`)](2026-12-22_proximo-da-roleta.md)
 - [2026-11-26 — `konecty-cli metas` (base + delta)](2026-11-26_konecty-cli-metas.md)
 - [2026-03-25 — Documentação do lookup assíncrono](2026-03-25_documentacao-lookup-assincrono.md)
