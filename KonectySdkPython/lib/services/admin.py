@@ -332,10 +332,13 @@ class AdminService(BaseService):
         ``capabilities=["metaApply"]``. Recusas, todas como :class:`KonectyMetaBulkError` com
         ``status`` e ``errors``: 400 (item inválido, opção com tipo errado, ``dry_run`` ou
         ``namespace_patch`` junto com ``delete_removed``; ``module`` inválido, ex.: ``{"error": "migração
-        0002-x: operação `dropCollection` não permitida"}``), 401, 403, 409 (``{"error"}``: módulo sendo
-        aplicado por outro pod, migração já aplicada com outro conteúdo, ou downgrade sem ``down``), 413
-        (corpo acima de 16 MiB), 422 (metadados aplicados, mas uma migração falhou: o corpo traz o
-        resultado do lote, ``error`` e ``module``; ``errors`` fica ``[{message: error}]``), 5xx e, com
+        0002-x: operação `dropCollection` não permitida"}``), 401, 403 (também ``{"error"}`` para migração
+        com ``script`` sem token de admin; nada foi gravado), 409 (``{"error"}``: módulo sendo aplicado por
+        outro pod, migração já aplicada com outro conteúdo, ou downgrade sem ``down``; ou a trava perdida no
+        meio do apply, quando parte pode ter sido gravada: confira em ``list_modules``), 413 (corpo acima de
+        16 MiB), 422 (uma migração falhou; ``errors`` fica ``[{message: error}]`` e a mensagem diz se as metas
+        entraram: ``metas aplicadas; …`` quando falha um ``up``, ``metas não aplicadas; …`` quando falha um
+        ``down`` da volta), 5xx e, com
         ``status`` 0, falha de rede.
 
         Paridade: ``applyMetaBulk`` no SDK TypeScript; ``tests/test_meta_bulk.py`` e

@@ -3,7 +3,7 @@
 Espelha os tipos de módulo do SDK TypeScript (``konecty/konecty-sdk``); o backend é
 ``konecty/Konecty`` (task 6098 do Hub). Regras que o servidor aplica e recusa com 400:
 
-- ``name``: ``^[a-z][a-z0-9-]*$``; ``core`` é reservado.
+- ``name``: ``^[a-z][a-z0-9-]*$``; ``core`` e ``seed`` são reservados.
 - ``version``: semver ``x.y.z``.
 - ``MetaModuleMigration.id``: ``NNNN-kebab`` (ex.: ``0001-indice-por-nivel``).
 - Operação declarativa sobre o documento ``User`` é recusada com 400 ("module.migrations.N.up...: document User is not allowed in a migration").
@@ -12,11 +12,20 @@ Espelha os tipos de módulo do SDK TypeScript (``konecty/konecty-sdk``); o backe
 from typing import Any, Dict, List, Literal, NotRequired, Optional, TypedDict, Union
 
 
+class CreateIndexOptions(TypedDict):
+    """As opções que o servidor aceita; qualquer outra (``expireAfterSeconds``, por exemplo) dá 400."""
+
+    name: NotRequired[str]
+    unique: NotRequired[bool]
+    sparse: NotRequired[bool]
+    partialFilterExpression: NotRequired[Dict[str, Any]]
+
+
 class CreateIndexOp(TypedDict):
     op: Literal["createIndex"]
     document: str
     keys: Dict[str, Any]
-    options: NotRequired[Dict[str, Any]]
+    options: NotRequired[CreateIndexOptions]
 
 
 class DropIndexOp(TypedDict):
@@ -30,7 +39,7 @@ class UpdateManyOp(TypedDict):
     document: str
     filter: Dict[str, Any]
     set: NotRequired[Dict[str, Any]]
-    unset: NotRequired[Dict[str, Any]]
+    unset: NotRequired[List[str]]
 
 
 # `from` é palavra reservada: só a sintaxe funcional do TypedDict aceita essa chave.
@@ -43,7 +52,10 @@ MigrationOp = Union[CreateIndexOp, DropIndexOp, UpdateManyOp, RenameFieldOp]
 
 
 class MigrationScript(TypedDict):
-    """Roda no servidor como o ``scriptAfterSave``, com ``Models``, ``console`` e ``moment``."""
+    """Roda no servidor como o ``scriptAfterSave``, com ``Models``, ``console`` e ``moment``.
+
+    O servidor só roda script com token de admin; com ``metaApply``, responde 403.
+    """
 
     script: str
 
@@ -118,8 +130,10 @@ class ModuleRecord(TypedDict):
 
     name: str
     version: Optional[str]
-    #: ``'ok'``, ``'em andamento'``, ``'falhou em <id>'`` ou ``'falhou no índice <Doc>.<nome>'``.
+    #: ``'ok'``, ``'em andamento em <id>'``, ``'interrompido em <id>'`` (o pod que aplicava morreu),
+    #: ``'falhou em <id>'``, ``'falhou nas metas'`` ou ``'falhou no índice <Doc>.<nome>'``.
     status: str
+    #: Texto genérico montado do ``status``; o detalhe fica só no log do servidor.
     error: NotRequired[str]
     metas: List[str]
     hooks: Dict[str, List[str]]
