@@ -21,10 +21,11 @@ from apoio_metas import TOKEN, KonectyFalso, escrever
 from click.testing import CliRunner
 
 from KonectySdkPython.cli import cli
-from KonectySdkPython.cli.metas.aplicar import DICA_422, DICA_SCRIPT, aplicar
+from KonectySdkPython.cli.metas.aplicar import DICA_422, DICA_422_INDICE, DICA_SCRIPT, aplicar, erro_do_lote
 from KonectySdkPython.cli.metas.erros import LoteRecusadoError, MigracaoFalhouError
 from KonectySdkPython.cli.metas.montar import montar
 from KonectySdkPython.lib.client import KonectyClient
+from KonectySdkPython.lib.exceptions import KonectyMetaBulkError
 
 INDICE = [{"createIndex": {"document": "Product", "keys": {"level": 1}}}]
 
@@ -319,6 +320,50 @@ async def test_cli_422_sai_com_codigo_3(konecty: KonectyComModulo, v1: Path) -> 
     assert resultado.exit_code == 3
     assert "Erro: metas aplicadas; migração 0001-indice falhou" in resultado.output
     assert TOKEN not in resultado.output
+
+
+SEM_MONGOT = "DemoChunk declara índices de busca e este Mongo não tem mongot"
+INDICE_FALHOU = "metas aplicadas; índice DemoChunk.demo_vetor falhou; detalhe no log do servidor"
+DOWN_FALHOU = "metas não aplicadas; migração 0002-nivel falhou; detalhe no log do servidor"
+
+
+def erro_422(mensagem: str, com_modulo: bool = True) -> Exception:
+    return erro_do_lote(KonectyMetaBulkError(422, [{"message": mensagem}]), [], {}, com_modulo=com_modulo)
+
+
+def test_422_antes_de_gravar_e_lote_recusado() -> None:
+    """Konecty #6481: sem mongot, o lote é recusado antes de gravar (o dryRun também). Nenhuma migração falhou."""
+    erro = erro_422(SEM_MONGOT)
+    assert isinstance(erro, LoteRecusadoError)
+    assert str(erro) == f"o Konecty recusou o lote de metas (HTTP 422): {SEM_MONGOT}; nada foi gravado"
+
+
+def test_422_do_indice_retoma_do_indice_e_nao_de_uma_migracao() -> None:
+    erro = erro_422(INDICE_FALHOU)
+    assert isinstance(erro, MigracaoFalhouError)
+    assert str(erro) == f"{INDICE_FALHOU}; {DICA_422_INDICE}"
+
+
+def test_422_do_indice_sem_modulo_nao_fala_de_modulo() -> None:
+    erro = erro_422(INDICE_FALHOU, com_modulo=False)
+    assert isinstance(erro, MigracaoFalhouError)
+    assert str(erro) == INDICE_FALHOU
+
+
+def test_422_do_down_diz_que_as_metas_nao_entraram() -> None:
+    """Konecty #6360: na volta, o `down` roda antes das metas; os anteriores ao que falhou ficam desfeitos."""
+    erro = erro_422(DOWN_FALHOU)
+    assert isinstance(erro, MigracaoFalhouError)
+    assert str(erro) == f"{DOWN_FALHOU}; {DICA_422}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("mensagem", "codigo"), [(SEM_MONGOT, 1), (INDICE_FALHOU, 3), (DOWN_FALHOU, 3)])
+async def test_cli_422_codigo_de_saida_por_causa(konecty: KonectyComModulo, v1: Path, mensagem: str, codigo: int) -> None:
+    konecty.recusa = (422, {"error": mensagem})
+    resultado = await cli_aplicar(konecty, v1)
+    assert resultado.exit_code == codigo
+    assert mensagem in resultado.output
 
 
 # ------------------------------------------------------------------ R-7: 403 e 409

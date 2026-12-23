@@ -13,8 +13,9 @@
 Com `module.json` no artefato (task 6325), o `module` vai no dryRun e na aplicação, o log mostra
 as migrações pendentes e a desfazer, e a aplicação leva **todos** os itens: o Konecty monta o
 registro do módulo a partir dos `items`. Só não aplica quando nada muda e o registro
-(`GET /api/modules`) já tem o módulo nessa versão, `ok`. 422 (metas gravadas, migração falhou) sobe
-como `MigracaoFalhouError`; 403 e 409 não se tentam de novo.
+(`GET /api/modules`) já tem o módulo nessa versão, `ok`. 422 de migração ou
+índice de busca que falhou sobe como `MigracaoFalhouError`; 403, 409 e o 422 anterior à gravação (Mongo sem
+mongot) sobem como `LoteRecusadoError`. Nenhum se tenta de novo.
 
 O token vai só no header `Authorization` do `KonectyClient`: nunca em log nem em mensagem.
 """
@@ -110,8 +111,14 @@ async def chamar_com_retry(
 _SCRIPT_EXIGE_ADMIN = "passo script exige admin"
 #: O que o CLI acrescenta à mensagem: a saída é trocar de token, não mexer no pacote.
 DICA_SCRIPT = "migração com script exige token de admin"
-#: O que vale depois de um 422: as metas ficaram, a migração que falhou volta no próximo apply.
+#: O que vale depois do 422 de uma migração: a que falhou volta no próximo apply.
 DICA_422 = "o módulo fica na versão anterior e a próxima aplicação retoma dessa migração"
+#: O mesmo para o 422 de um índice de busca (Konecty #6481), que para o módulo antes das migrações.
+DICA_422_INDICE = "o módulo fica na versão anterior e a próxima aplicação retoma desse índice"
+#: Como o Konecty começa o 422 de um lote que já passou da gravação ou dos `down`. Sem um destes, a
+#: recusa veio antes de gravar (meta com `searchIndexes` num Mongo sem mongot, também no dryRun).
+_INICIOS_422_PARCIAL = ("metas aplicadas;", "metas não aplicadas;")
+_INICIO_422_INDICE = "metas aplicadas; índice "
 
 
 def _mensagens(erro: KonectyMetaBulkError) -> str:
@@ -121,12 +128,18 @@ def _mensagens(erro: KonectyMetaBulkError) -> str:
 
 
 def erro_do_lote(
-    erro: KonectyMetaBulkError, enviados: List[str], origens: Dict[str, List[str]]
+    erro: KonectyMetaBulkError, enviados: List[str], origens: Dict[str, List[str]], *, com_modulo: bool = False
 ) -> Exception:
-    """O erro do lote. 400 com cada erro apontando o `_id` e o arquivo de origem; 422 vira
-    `MigracaoFalhouError`; 403 de script ganha a dica do token de admin."""
+    """O erro do lote. 400 com cada erro apontando o `_id` e o arquivo de origem; 422 depois de
+    gravar vira `MigracaoFalhouError`, e antes de gravar, `LoteRecusadoError`; 403 de script ganha a dica do token de admin."""
     if erro.status == 422:
-        return MigracaoFalhouError(f"{_mensagens(erro)}; {DICA_422}")
+        mensagem = _mensagens(erro)
+        if not mensagem.startswith(_INICIOS_422_PARCIAL):
+            return LoteRecusadoError(f"o Konecty recusou o lote de metas (HTTP 422): {mensagem}; nada foi gravado")
+        if not com_modulo:
+            return MigracaoFalhouError(mensagem)
+        dica = DICA_422_INDICE if mensagem.startswith(_INICIO_422_INDICE) else DICA_422
+        return MigracaoFalhouError(f"{mensagem}; {dica}")
     if erro.status in (403, 409):
         mensagem = _mensagens(erro)
         if _SCRIPT_EXIGE_ADMIN in mensagem:
@@ -259,7 +272,7 @@ async def aplicar(
             dormir,
         )
     except KonectyMetaBulkError as erro:
-        raise erro_do_lote(erro, todos, origens) from None
+        raise erro_do_lote(erro, todos, origens, com_modulo=modulo is not None) from None
 
     plano = simulado.get("plan") or {}
     criados = sorted(plano.get("created") or [])
@@ -317,7 +330,7 @@ async def aplicar(
             dormir,
         )
     except KonectyMetaBulkError as erro:
-        raise erro_do_lote(erro, enviados, origens) from None
+        raise erro_do_lote(erro, enviados, origens, com_modulo=modulo is not None) from None
 
     resultado.aplicados = len(mudados)
     resultado.versao_gravada = True

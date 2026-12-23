@@ -161,8 +161,9 @@ def aplicar_command(pasta: Path, url: Optional[str]) -> None:
     """Aplica o artefato de PASTA no tenant (token em KONECTY_TOKEN, ambiente em TENANT_ENV).
 
     Sai com 2 quando o sha256 ou o ambiente não conferem (nada é enviado), com 1 quando o
-    Konecty recusa o lote ou não responde depois das tentativas e com 3 quando as metas foram
-    gravadas mas uma migração do módulo falhou (a próxima aplicação retoma dela).
+    Konecty recusa o lote ou não responde depois das tentativas e com 3 quando uma
+    migração do módulo ou um índice de busca falhou (a mensagem diz se as metas entraram, e a próxima
+    aplicação retoma do que falhou).
     """
     _configurar_log()
     client = _client_do_ambiente(url)
