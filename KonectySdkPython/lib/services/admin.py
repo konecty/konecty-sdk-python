@@ -323,8 +323,10 @@ class AdminService(BaseService):
         ``searchIndexes: [{document, name, action}]`` (:class:`SearchIndexAction`; ``action`` é ``created``,
         ``updated``, ``dropped`` ou ``unchanged``), inclusive com ``dry_run=True`` (aí é o plano) e com
         ``module``. Sem mongot o servidor responde 422 ``{"error": "<Documento> declara índices de busca e
-        este Mongo não tem mongot"}``. O 422 pode trazer ``searchIndexes`` com as ações feitas antes da
-        falha, mas o SDK o reduz a ``errors``, como já faz com o ``module`` do 422 de migração.
+        este Mongo não tem mongot"}``, antes de gravar; índice que falha depois das metas dá 422
+        ``metas aplicadas; índice <Doc>.<nome> …``, e com ``module`` as migrações não rodam.
+        O 422 pode trazer ``searchIndexes`` com as ações feitas antes da falha, mas o SDK o reduz a
+        ``errors``, como já faz com o ``module`` do 422 de migração.
 
         Operação declarativa sobre o documento ``User`` é recusada com 400 ("module.migrations.N.up...: document User is not allowed in a migration").
 
