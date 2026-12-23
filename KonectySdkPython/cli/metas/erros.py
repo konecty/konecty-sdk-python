@@ -22,6 +22,6 @@ class AlteradoNoTenantError(Exception):
 
 
 class MigracaoFalhouError(Exception):
-    """O Konecty gravou as metas, mas uma migração do módulo falhou (422). Ao contrário do
-    `LoteRecusadoError`, algo foi gravado: o módulo fica na versão anterior e o próximo apply
-    retoma da migração que falhou."""
+    """O Konecty parou no meio do lote (422): uma migração do módulo ou um índice de busca falhou. Ao
+    contrário do `LoteRecusadoError`, algo pode ter sido gravado, e a mensagem do Konecty diz se as metas
+    entraram. Com módulo, ele fica na versão anterior e o próximo apply retoma do que falhou."""

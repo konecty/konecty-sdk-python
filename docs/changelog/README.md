@@ -5,6 +5,7 @@ Histórico de alterações do Konecty SDK Python. Cada entrada é um arquivo mar
 ## Índice por data
 
 - [2026-12-22 — `apply_meta_bulk` com `overwrite` e `metas aplicar --sobrescrever`](2026-12-22_konecty-cli-metas-sobrescrever.md)
+- [2026-12-22 — Próximo da roleta (`get_next_on_queue`)](2026-12-22_proximo-da-roleta.md)
 - [2026-12-21 — `konecty-cli metas`: módulo e migrações](2026-12-21_konecty-cli-metas-modulo.md)
 - [2026-11-26 — `konecty-cli metas` (base + delta)](2026-11-26_konecty-cli-metas.md)
 - [2026-03-25 — Documentação do lookup assíncrono](2026-03-25_documentacao-lookup-assincrono.md)

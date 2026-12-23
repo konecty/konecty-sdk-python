@@ -11,14 +11,15 @@ equivalente em ``src/__test__/api/adminMetaBulk.test.ts`` do ``konecty/konecty-s
 """
 
 import socket
-from typing import Any, Dict, List
+from typing import Any, Dict, List, get_type_hints
 
 import pytest
 from aiohttp import web
 
 from KonectySdkPython.lib.client import KonectyClient
 from KonectySdkPython.lib.exceptions import KonectyAPIError, KonectyMetaBulkError
-from KonectySdkPython.lib.feature_types.modules import TENANT_CHANGED, TenantChange
+from KonectySdkPython.lib.feature_types import modules as module_types
+from KonectySdkPython.lib.feature_types.modules import TENANT_CHANGED, TenantChange, UpdateManyOp
 
 FAKE_AUTH_ID = "fake-admin-auth-id-not-a-real-token"
 ITEM: Dict[str, Any] = {"_id": "Product", "type": "document", "name": "Product"}
@@ -301,7 +302,7 @@ async def test_409_module_busy(stub_server) -> None:
 @pytest.mark.asyncio
 async def test_422_migration_failed(stub_server) -> None:
     """CASE module-422: metas aplicadas, migração falhou; `error` vira `[{message}]`."""
-    message = "metas aplicadas; migração 0004-codigo-unico falhou: E11000 duplicate key"
+    message = "metas aplicadas; migração 0004-codigo-unico falhou; detalhe no log do servidor"
     stub_server.route(
         "POST",
         "/api/document",
@@ -323,6 +324,43 @@ async def test_422_migration_failed(stub_server) -> None:
 
     assert caught.value.status == 422
     assert caught.value.errors == [{"message": message}]
+
+
+@pytest.mark.asyncio
+async def test_422_down_failed(stub_server) -> None:
+    """CASE module-422-down: falhou um `down` da volta; a mensagem diz que as metas não entraram."""
+    message = "metas não aplicadas; migração 0002-nivel falhou; detalhe no log do servidor"
+    stub_server.route(
+        "POST",
+        "/api/document",
+        {"error": message, "module": {"name": "modulo-demo", "version": "1.0.0", "previousVersion": "1.1.0", "migrations": []}},
+        status=422,
+    )
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert caught.value.status == 422
+    assert caught.value.errors == [{"message": message}]
+
+
+@pytest.mark.asyncio
+async def test_403_script_needs_admin(stub_server) -> None:
+    """CASE module-403-script: migração com script e token `metaApply`; `{error}` vira `[{message}]`."""
+    message = "migração 0002-nivel: passo script exige admin"
+    stub_server.route("POST", "/api/document", {"error": message}, status=403)
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert caught.value.status == 403
+    assert caught.value.errors == [{"message": message}]
+
+
+def test_migration_op_types_match_the_server() -> None:
+    """CASE module-op-types: `unset` é lista de campos e `options` só tem o que o servidor aceita (o resto dá 400)."""
+    assert get_type_hints(UpdateManyOp)["unset"] == List[str]
+    assert set(get_type_hints(module_types.CreateIndexOptions)) == {"name", "unique", "sparse", "partialFilterExpression"}
 
 
 MODULE_RECORDS = [
@@ -347,7 +385,7 @@ MODULE_RECORDS = [
         "name": "modulo-demo",
         "version": "1.0.0",
         "status": "falhou em 0004-codigo-unico",
-        "error": "E11000 duplicate key",
+        "error": "migração 0004-codigo-unico falhou; detalhe no log do servidor",
         "metas": ["DemoItem"],
         "hooks": {"DemoItem": ["scriptAfterSave"]},
         "migrations": [

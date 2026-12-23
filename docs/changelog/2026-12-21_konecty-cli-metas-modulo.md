@@ -15,7 +15,7 @@ pendentes (task 6325 do Hub).
   Artefato sem módulo mantém o hash de antes.
 - `metas aplicar`: `module` no dryRun e na aplicação, todos os itens quando há módulo, log das
   migrações pendentes e a desfazer, `aplicados=0` só com o registro (`GET /api/modules`) em dia,
-  código 3 no 422, 403 e 409 sem nova tentativa, dica de token de admin no 403 de migração `script`
+  código 3 no 422 de migração ou índice que falhou (código 1 se a recusa vem antes de gravar), 403 e 409 sem nova tentativa, dica de token de admin no 403 de migração `script`
   e mensagem (código 1) quando a leitura do registro é recusada.
 - Documentação em `docs/cli-metas.md` e na skill.
 
