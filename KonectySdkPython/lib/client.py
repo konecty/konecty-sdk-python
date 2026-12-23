@@ -4,6 +4,7 @@ import json
 import logging
 from datetime import datetime
 from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Union, cast
+from urllib.parse import quote
 
 import aiohttp
 
@@ -23,7 +24,7 @@ from .http import request as _http_request
 from .serialization import json_serial
 from .services.admin import AdminService
 from .services.aggregation import AggregationService
-from .services.auth import AuthService
+from .services.auth import _ENCODE_URI_COMPONENT_SAFE, AuthService
 from .services.change_user import ChangeUserService
 from .services.comments import CommentsService
 from .services.export import ExportService
@@ -33,6 +34,7 @@ from .services.mcp_status import McpStatusService
 from .services.pat import PatService
 from .services.pivot_jobs import PivotJobsService
 from .services.query import QueryResult, QueryService
+from .services.queue import QueueService, QueueStatus
 from .services.stream import FindStreamResult, StreamService
 from .services.subscriptions import SubscriptionsService
 from .types import KonectyDateTime, KonectyDict, KonectyUpdateId
@@ -457,6 +459,35 @@ class KonectyClient:
     ) -> Any:
         """Set queue on records."""
         return await self._change_user.set_queue(module, ids, queue)
+
+    @property
+    def _queue(self) -> QueueService:
+        if not hasattr(self, "_queue_service"):
+            self._queue_service = QueueService(self)
+        return self._queue_service
+
+    async def get_next_on_queue(
+        self,
+        queue_id: str,
+        *,
+        active: Optional[bool] = None,
+        queue_status: Optional[List[QueueStatus]] = None,
+        exclude: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Next broker of a queue (GET /rest/data/Queue/queue/next/{queue_id}).
+
+        Simultaneous calls get distinct turns. The filters skip whoever does not match
+        without costing them their turn: ``active`` is the QueueUser's own flag,
+        ``queue_status`` a list of ``Available``/``Busy``/``Paused`` and ``exclude`` up to
+        200 User ids. The broker's User id is ``result["user"]["user"]["_id"]``.
+
+        Raises KonectyAPIError with the server's ``errors``; when nobody matches,
+        ``error.args[0][0]["code"]`` is ``QUEUE_NO_ELIGIBLE_USER``.
+        """
+        return await self._queue.get_next_on_queue(
+            queue_id, active=active, queue_status=queue_status, exclude=exclude
+        )
 
     @property
     def _auth(self) -> AuthService:
@@ -950,6 +981,39 @@ class KonectyClient:
             response.raise_for_status()
             data = result.get("data") or []
             return cast(List[KonectyDict], data)
+
+    async def undo_dream_item(self, activity_id: str, item_id: str) -> KonectyDict:
+        """Desfaz um item do relatório do dream: POST /rest/dream-report/{activity_id}/items/{item_id}/undo.
+
+        Espelha `undoDreamItem` do SDK TypeScript. Só o dono do relatório desfaz. Devolve o
+        item desfeito (com `undoneAt` e `undoneBy`). O servidor recusa com `{success: false,
+        errors}` e o `code` (NOT_FOUND, FORBIDDEN, VALIDATION_ERROR), em geral com HTTP 200:
+        isso vira `KonectyAPIError` com os mesmos `errors`. Os ids vão codificados como o
+        `encodeURIComponent` do TS.
+        """
+        path = "/rest/dream-report/{}/items/{}/undo".format(
+            quote(activity_id, safe=_ENCODE_URI_COMPONENT_SAFE),
+            quote(item_id, safe=_ENCODE_URI_COMPONENT_SAFE),
+        )
+        async with (
+            aiohttp.ClientSession() as session,
+            session.post(
+                f"{self.base_url}{path}",
+                headers={"Authorization": self.headers["Authorization"]},
+            ) as response,
+        ):
+            # Mesma ordem do `find`: corpo primeiro, status depois. Ver `find`.
+            result = await _read_json_body(response)
+            if result is None:
+                response.raise_for_status()
+                raise KonectyAPIError(f"{response.status} {response.reason}")
+            if not result.get("success", False):
+                errors = result.get("errors", [])
+                logger.error(errors)
+                raise_for_konecty_errors(errors)
+            response.raise_for_status()
+            data = result.get("data") or {}
+            return cast(KonectyDict, data.get("item"))
 
     async def find_one(
         self, module: str, filter_params: KonectyFilter
