@@ -1,4 +1,4 @@
-"""Connector credentials (Konecty ADR-0030, Hub #6111): set, remove, use and rekey.
+"""Connector credentials (Konecty ADR-0031, Hub #6111): set, remove, use and rekey.
 
 The server keeps the secret encrypted outside the record; the record only carries the presence
 ``{isSet, kind, updatedAt}``. The secret is sent once, on ``set_credential``, and never comes

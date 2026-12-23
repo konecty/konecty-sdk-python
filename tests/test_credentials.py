@@ -1,4 +1,4 @@
-"""Tests for the connector credential methods on KonectyClient (Konecty ADR-0030, Hub #6111).
+"""Tests for the connector credential methods on KonectyClient (Konecty ADR-0031, Hub #6111).
 
 Parity with the TypeScript SDK (`konecty/konecty-sdk`, branch `feat/6111-credenciais-de-conectores`):
 `src/__test__/api/credentials.test.ts` asserts the same input and output as the tests below — same
