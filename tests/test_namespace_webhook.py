@@ -15,26 +15,26 @@ from KonectySdkPython.lib.events import KonectyEventActor, KonectyEventImpersona
 
 COM_ENVELOPE = {
     "action": "update",
-    "ns": "foxter",
+    "ns": "demo",
     "documentName": "Contact",
     "user": {"_id": "u1", "name": "Ana", "username": "ana"},
     "data": [{"_id": "c1", "status": "spam"}, {"_id": "c2", "status": "spam"}],
     "eventId": "6f1c2a3b-0d4e-4f5a-9b6c-7d8e9f0a1b2c",
     "occurredAt": "2026-12-21T23:30:00.000Z",
-    "tenant": "foxter",
+    "tenant": "demo",
     "schemaVersion": 1,
     "actor": {"_id": "u1", "name": "Ana", "kind": "user", "via": "oauth"},
 }
 
 ESPERADO_COM_ENVELOPE = NamespaceWebhook(
     action="update",
-    ns="foxter",
+    ns="demo",
     document_name="Contact",
     user={"_id": "u1", "name": "Ana", "username": "ana"},
     data=[{"_id": "c1", "status": "spam"}, {"_id": "c2", "status": "spam"}],
     event_id="6f1c2a3b-0d4e-4f5a-9b6c-7d8e9f0a1b2c",
     occurred_at="2026-12-21T23:30:00.000Z",
-    tenant="foxter",
+    tenant="demo",
     schema_version=1,
     actor=KonectyEventActor(kind="user", id="u1", name="Ana", via="oauth", impersonated_by=None),
 )
@@ -61,10 +61,10 @@ def test_le_o_suporte_em_impersonate():
 
 
 def test_corpo_de_antes_do_envelope_volta_com_os_campos_novos_em_none():
-    corpo = {"action": "delete", "ns": "foxter", "documentName": "Contact", "user": {"_id": "u1"}, "data": [{"_id": "c1"}]}
+    corpo = {"action": "delete", "ns": "demo", "documentName": "Contact", "user": {"_id": "u1"}, "data": [{"_id": "c1"}]}
     assert parse_namespace_webhook(corpo) == NamespaceWebhook(
         action="delete",
-        ns="foxter",
+        ns="demo",
         document_name="Contact",
         user={"_id": "u1"},
         data=[{"_id": "c1"}],
@@ -77,7 +77,7 @@ def test_corpo_de_antes_do_envelope_volta_com_os_campos_novos_em_none():
 
 
 def test_sem_data_nem_user_volta_lista_vazia_e_user_none():
-    corpo = parse_namespace_webhook({"action": "delete", "ns": "foxter", "documentName": "Contact"})
+    corpo = parse_namespace_webhook({"action": "delete", "ns": "demo", "documentName": "Contact"})
     assert corpo.data == []
     assert corpo.user is None
 
@@ -85,7 +85,7 @@ def test_sem_data_nem_user_volta_lista_vazia_e_user_none():
 @pytest.mark.parametrize(
     "corpo",
     [
-        {"action": "upsert", "ns": "foxter", "documentName": "Contact"},
+        {"action": "upsert", "ns": "demo", "documentName": "Contact"},
         {"metaName": "Contact", "operation": "update", "data": {}},
     ],
 )
