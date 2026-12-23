@@ -1,0 +1,32 @@
+name: Tests
+
+# Roda em todo PR, para qualquer base. O Revisor do konecty/Konecty só faz o merge
+# de um PR daqui, citado em `## PRs ligados`, quando este check está verde.
+on:
+    pull_request:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    testes:
+        name: Testes
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - name: Setup uv
+              uses: astral-sh/setup-uv@v5
+              with:
+                  enable-cache: true
+            - name: Install dependencies
+              run: uv sync --locked --extra dev
+            - name: Run tests
+              run: uv run pytest
