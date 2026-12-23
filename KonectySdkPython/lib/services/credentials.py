@@ -31,8 +31,11 @@ CREDENTIAL_ERROR_CODES = (
     "credential-field-not-found",
     "credential-invalid",
     "credential-origin-not-allowed",
+    "credential-address-not-allowed",
     "credential-refresh-failed",
     "credential-request-failed",
+    # Impersonated (support) sessions never write or use a credential.
+    "IMPERSONATED_SESSION_FORBIDDEN",
 )
 
 
@@ -89,7 +92,10 @@ class CredentialsService(BaseService):
     async def request_with_credential(
         self, document: str, record_id: str, field: str, request: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """POST ``{method?, url, headers?, body?}``; ``data`` is the provider answer ``{status, headers, body}``, redacted."""
+        """POST ``{method?, url, headers?, body?}``; ``data`` is the provider answer ``{status, headers, body}``, redacted.
+
+        ``headers`` has ``content-type``, ``location`` and the field's ``responseHeaders``, in lower case.
+        """
         return await self._call(
             "POST", f"{credential_path(document, record_id, field)}/request", request
         )

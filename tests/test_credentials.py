@@ -193,3 +193,50 @@ async def test_conflict_comes_back_as_credential_conflict(stub_server) -> None:
         await _client(stub_server).set_credential("DemoConta", "conta 1", "github", {"kind": "apiKey", "apiKey": "fake-api-key-value"})
 
     assert raised.value.code == "credential-conflict"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        (
+            "credential-address-not-allowed",
+            "Address of mcp.internal is not reachable by credential calls on this server",
+        ),
+        (
+            "IMPERSONATED_SESSION_FORBIDDEN",
+            "Impersonated support sessions cannot write or use credentials",
+        ),
+    ],
+)
+async def test_proxy_refusals_come_back_with_their_code(
+    stub_server, code: str, message: str
+) -> None:
+    """Equivalent TS test: it.each('returns the 403 %s and lists it as a credential code')."""
+    stub_server.route(
+        "POST",
+        f"{SLOT}/request",
+        {"success": False, "errors": [{"message": message, "code": code}]},
+        status=403,
+    )
+
+    with pytest.raises(KonectyCredentialError, match=message) as raised:
+        await _client(stub_server).request_with_credential(
+            "DemoConta", "conta 1", "github", {"url": "https://mcp.internal/mcp"}
+        )
+
+    assert raised.value.code == code
+
+
+@pytest.mark.asyncio
+async def test_declared_response_headers_come_back(stub_server) -> None:
+    """Equivalent TS test: it('requestWithCredential returns the response headers the field declares')."""
+    headers = {"content-type": "application/json", "mcp-session-id": "sessao-1"}
+    answer = {"status": 200, "headers": headers, "body": {}}
+    stub_server.route("POST", f"{SLOT}/request", {"success": True, "data": answer})
+
+    result = await _client(stub_server).request_with_credential(
+        "DemoConta", "conta 1", "github", {"url": "https://provider.example/mcp"}
+    )
+
+    assert result == {"success": True, "data": answer}
