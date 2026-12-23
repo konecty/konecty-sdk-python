@@ -163,6 +163,7 @@ All take `module` and `ids` (list of record ids). Where users or queue are neede
 - **Count inactive:** `await client.change_user_count_inactive(module, ids)`.
 - **Remove inactive:** `await client.change_user_remove_inactive(module, ids)`.
 - **Set queue:** `await client.change_user_set_queue(module, ids, queue)`.
+- **Next on queue:** `await client.get_next_on_queue(queue_id, active=True, queue_status=["Available"], exclude=[user_id])`.
 
 ---
 
