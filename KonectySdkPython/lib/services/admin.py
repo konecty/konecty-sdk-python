@@ -112,8 +112,9 @@ class AdminService(BaseService):
         """
         POST /api/admin/service-accounts. Wire body: {name, username, accessMap?, capabilities?}.
 
-        `capabilities` grants the account something beyond its access map; today the backend only
-        knows `metaApply` (apply metadata through `apply_meta_bulk` without data access). An unknown
+        `capabilities` grants the account something beyond its access map: `metaApply` (apply
+        metadata through `apply_meta_bulk` without data access) and `checkAccess` (ask, through
+        `check_access`, whether another person can read and update a record). An unknown
         capability is refused with 400 and nothing is created. Omitted from the body when `None`.
 
         `access_map` maps document name -> 'read' | 'readWrite'; when omitted the
