@@ -305,6 +305,13 @@ O SDK utiliza também os seguintes endpoints, expostos como métodos no `Konecty
 | `/rest/query/saved/{id}`                                                                           | GET/PUT/DELETE  | `get_saved_query`, `update_saved_query`, `delete_saved_query`.                                                                     |
 | `/rest/query/saved/{id}/share`                                                                     | PATCH           | `share_saved_query` — body sharedWith (array), isPublic opcional.                                                                  |
 
+## Eventos das regras `events[]` (fila e webhook)
+
+`parse_konecty_event(raw)`, de `KonectySdkPython.lib`, lê a mensagem que o Konecty manda à fila ou ao webhook (`str`, `bytes` ou `dict`) e devolve um
+`KonectyEvent`. Não faz requisição. `event_id` é o mesmo em todas as regras que a mesma mudança dispara e no reenvio:
+use-o para descartar repetidos. Mensagem anterior ao envelope traz `event_id`, `occurred_at`, `tenant`, `actor` e
+`schema_version` em `None`. O que não é evento levanta `ValueError: Not a Konecty event: …`.
+
 ## Query customizada (JSON e SQL)
 
 Além das consultas salvas, o Konecty expõe execução direta de consultas cross-module via dois endpoints. O SDK oferece `execute_query_json` e `execute_query_sql`; ambos retornam um objeto com stream (gerador assíncrono de registros), total (quando solicitado) e meta (quando solicitado).

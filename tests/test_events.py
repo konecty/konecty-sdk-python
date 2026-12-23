@@ -25,7 +25,7 @@ COM_ENVELOPE = {
     "full": {"_id": "c1", "status": "client", "name": {"full": "Paulo Lima"}},
     "eventId": "6f1c2a3b-0d4e-4f5a-9b6c-7d8e9f0a1b2c",
     "occurredAt": "2026-12-18T14:30:00.000Z",
-    "tenant": "foxter",
+    "tenant": "demo",
     "schemaVersion": 1,
     "actor": {"_id": "u1", "name": "Ana", "kind": "user", "via": "session", "impersonatedBy": {"_id": "s1", "name": "Suporte"}},
 }
@@ -38,7 +38,7 @@ ESPERADO_COM_ENVELOPE = KonectyEvent(
     full={"_id": "c1", "status": "client", "name": {"full": "Paulo Lima"}},
     event_id="6f1c2a3b-0d4e-4f5a-9b6c-7d8e9f0a1b2c",
     occurred_at="2026-12-18T14:30:00.000Z",
-    tenant="foxter",
+    tenant="demo",
     schema_version=1,
     actor=KonectyEventActor(
         kind="user", id="u1", name="Ana", via="session", impersonated_by=KonectyEventImpersonator(id="s1", name="Suporte")
@@ -66,6 +66,15 @@ def test_le_o_ator_do_sistema() -> None:
     """TS: it('lê o ator do sistema, sem _id, nome nem via')."""
     evento = parse_konecty_event({**COM_ENVELOPE, "actor": {"kind": "system"}})
     assert evento.actor == KonectyEventActor(kind="system", id=None, name=None, via=None, impersonated_by=None)
+
+
+def test_impersonate_incompleto_mantem_o_que_veio() -> None:
+    """TS: it('impersonate incompleto mantém o que veio, com null no que falta')."""
+    ator = {"_id": "u1", "name": "Ana", "kind": "user", "via": "session"}
+    parcial = parse_konecty_event({**COM_ENVELOPE, "actor": {**ator, "impersonatedBy": {"_id": "s1"}}}).actor
+    vazio = parse_konecty_event({**COM_ENVELOPE, "actor": {**ator, "impersonatedBy": {}}}).actor
+    assert parcial is not None and parcial.impersonated_by == KonectyEventImpersonator(id="s1", name=None)
+    assert vazio is not None and vazio.impersonated_by == KonectyEventImpersonator(id=None, name=None)
 
 
 def test_mensagem_de_antes_do_envelope_volta_com_campos_novos_em_none() -> None:
