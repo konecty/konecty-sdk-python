@@ -76,7 +76,7 @@ The `module` parameter is the **Konecty document type name** (e.g. `Contact`, `U
 - **Find one:** `await client.find_one(module, filter_params)` or `client.find_one_sync(module, filter_params)` — returns one record or `None`.
 - **By ID:** `await client.find_by_id(module, id)` — returns one record or `None`.
 - **Create:** `await client.create(module, data)` — `data` is a dict; do not send `_createdAt`, `_updatedAt`, `_createdBy`, `_updatedBy` (SDK strips them). Returns created record or `None`.
-- **Update one:** `await client.update_one(module, id, updatedAt, data)` — requires current `_updatedAt` for optimistic concurrency.
+- **Update one:** `await client.update_one(module, id, updatedAt, data)` — the last write wins, even with an old `_updatedAt`. Pass `check_updated_at=True` to refuse the write if the record changed (`KonectyConflictError`).
 - **Update many:** `await client.update(module, ids, data)` — `ids` is a list of `KonectyUpdateId` (each has `_id` and `_updatedAt`). Use `KonectyUpdateId.from_dict(record)` from a fetched record.
 - **Delete one:** `await client.delete_one(module, id, updatedAt)` — requires current `_updatedAt`.
 
@@ -219,7 +219,7 @@ Caveats: stream is single-use (do not iterate twice); for large result sets cons
 ## 17. Types for updates and payloads
 
 - **KonectyDateTime:** Konecty format `{"$date": "ISO8601"}`. Use `KonectyDateTime.from_datetime(dt)` and `.to_json()` for update/delete payloads.
-- **KonectyUpdateId:** For update/delete bodies, use `KonectyUpdateId.from_dict({"_id": id, "_updatedAt": ...})` from a fetched record; `.to_dict()` for the request. Always use the **current** `_updatedAt` of the record; Konecty uses it for optimistic concurrency.
+- **KonectyUpdateId:** For update/delete bodies, use `KonectyUpdateId.from_dict({"_id": id, "_updatedAt": ...})` from a fetched record; `.to_dict()` for the request. Always use the **current** `_updatedAt` of the record; Konecty compares it on delete, and on update with `check_updated_at=True`.
 - **KonectyBaseModel:** Base for document models; `to_dict()`, `to_update_dict()`, `from_dict()`, `from_json()`.
 - **KonectyPhone**, **KonectyEmail**, **KonectyPersonName**, **KonectyLookup**, **KonectyAddress:** Use for type-safe field values when building or parsing records.
 
@@ -234,7 +234,7 @@ The CLI is for **metadata** (MongoDB), not for business data CRUD. Commands: **a
 ## 19. Common pitfalls
 
 - **Authorization:** The SDK sends the token as-is in the `Authorization` header (no "Bearer" prefix). Use the same token format Konecty expects.
-- **Update/delete:** Always pass the current `_updatedAt` of the record. After a find, use that record’s `_updatedAt` for `update_one` or `delete_one`; otherwise Konecty may reject for concurrency.
+- **Update/delete:** Always pass the current `_updatedAt` of the record. After a find, use that record’s `_updatedAt` for `update_one` or `delete_one`; Konecty compares it on delete, and on update only with `check_updated_at=True`.
 - **Module name:** Always use the Konecty document name (e.g. `Contact`, `User`, `Setting`), not a URL or internal id.
 - **Filter serialization:** Use `KonectyFilter` and `KonectyFindParams` so the SDK serializes filters correctly (e.g. datetimes as `$date`). Do not build raw JSON by hand unless you match Konecty’s format.
 - **Stream consumption:** `FindStreamResult.stream` and `QueryResult.stream` are async generators; consume once. Access `.total` and `.meta` after or during iteration as documented.

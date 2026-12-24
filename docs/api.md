@@ -260,8 +260,26 @@ O corpo da requisição é um único objeto com os campos do documento. O SDK re
 
 O corpo contém:
 
-- **ids:** lista de objetos com `_id` (identificador do registro) e `_updatedAt` (data da última atualização no formato Konecty `$date`). O Konecty usa isso para controle de concorrência.
+- **ids:** lista de objetos com `_id` (identificador do registro) e `_updatedAt` (data da última atualização no formato Konecty `$date`).
 - **data:** objeto com apenas os campos a serem atualizados.
+
+- **checkUpdatedAt:** só com `check_updated_at=True`.
+
+Por padrão a última gravação vence: um `_updatedAt` antigo grava por cima do que outra pessoa gravou. Com `check_updated_at=True` em `update` ou `update_one`, se algum registro mudou depois do `_updatedAt` enviado, **nenhum** é gravado e o SDK levanta `KonectyConflictError` (`code="CONFLICT"`, `record_ids`), subclasse de `KonectyAPIError`:
+
+```python
+from KonectySdkPython.lib.exceptions import KonectyConflictError
+
+try:
+    saved = await client.update_one("Product", record_id, updated_at, {"credits": 9}, check_updated_at=True)
+    updated_at = datetime.fromisoformat(saved["_updatedAt"].replace("Z", "+00:00"))  # para a próxima gravação
+except KonectyConflictError as conflict:
+    ...  # leia conflict.record_ids de novo e refaça a mudança sobre o valor atual
+```
+
+- A data precisa de fuso: com `datetime` sem fuso, o servidor responde `VALIDATION_ERROR`.
+- `KonectyAPIError` com `code` `INTERNAL_ERROR` em `args[0]`, ou sem `code`, tempo esgotado e conexão caída não dizem se a gravação aconteceu: leia o registro antes de repetir. Tratar só `KonectyConflictError` não cobre esses casos.
+- Exige um Konecty com `data.update.checkUpdatedAt` em `GET /rest/features`. O anterior ignora a opção.
 
 O SDK não envia no `data` os campos em `KONECTY_UPDATE_IGNORE_FIELDS` (\_id, code, \_updatedAt, \_createdAt, \_createdBy). O tipo `KonectyUpdateId` e `KonectyDateTime` em types.py garantem o formato correto.
 
