@@ -12,7 +12,8 @@ class KonectyError(Exception):
 class KonectyAPIError(KonectyError):
     """Raised when the API returns success=false or a non-2xx status."""
 
-    pass
+    #: Status HTTP da resposta de erro, quando a exceção vem de ``lib/http.py``.
+    status: Optional[int] = None
 
 
 class KonectyGoogleSessionError(KonectyAPIError):

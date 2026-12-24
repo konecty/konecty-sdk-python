@@ -110,12 +110,19 @@ async def request(
             if return_bytes:
                 response.raise_for_status()
                 return await response.read()
-            body = await response.json()
+            try:
+                body = await response.json()
+            except ValueError as error:
+                # O corpo diz ser JSON e não é. O tipo da exceção fica, para quem já o captura; `info` precisa do status.
+                error.status = response.status
+                raise
             raise_if_audit_not_recorded(body)
             if response.status >= 400:
                 errors = body.get("errors", []) if isinstance(body, dict) else []
                 logger.error("API error %s: %s", response.status, errors)
-                raise KonectyAPIError(errors)
+                error = KonectyAPIError(errors)
+                error.status = response.status
+                raise error
             if isinstance(body, dict) and body.get("success") is False:
                 errors = body.get("errors", [])
                 logger.error(errors)
