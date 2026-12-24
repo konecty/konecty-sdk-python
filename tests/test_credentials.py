@@ -197,27 +197,34 @@ async def test_conflict_comes_back_as_credential_conflict(stub_server) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("code", "message"),
+    ("status", "code", "message"),
     [
         (
+            403,
             "credential-address-not-allowed",
             "Address of mcp.internal is not reachable by credential calls on this server",
         ),
         (
+            403,
             "IMPERSONATED_SESSION_FORBIDDEN",
             "Impersonated support sessions cannot write or use credentials",
+        ),
+        (
+            502,
+            "credential-response-too-large",
+            "Response from https://mcp.internal is larger than the limit",
         ),
     ],
 )
 async def test_proxy_refusals_come_back_with_their_code(
-    stub_server, code: str, message: str
+    stub_server, status: int, code: str, message: str
 ) -> None:
-    """Equivalent TS test: it.each('returns the 403 %s and lists it as a credential code')."""
+    """Equivalent TS test: it.each('returns the %i %s and lists it as a credential code')."""
     stub_server.route(
         "POST",
         f"{SLOT}/request",
         {"success": False, "errors": [{"message": message, "code": code}]},
-        status=403,
+        status=status,
     )
 
     with pytest.raises(KonectyCredentialError, match=message) as raised:
