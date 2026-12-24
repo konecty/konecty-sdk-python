@@ -153,8 +153,9 @@ class AdminService(BaseService):
 
         Replaces the whole access map (a document omitted from `access_map` loses
         access). Values are the same as on creation, but the backend refuses here a named
-        profile with any permission beyond `readWrite` (deleting, changing the owner, changing
-        another person's password). A 409 means the map changed during the check: read the
+        profile that gives more than `readWrite` gives in that module (deleting, changing the
+        owner, changing another person's password, using a stored credential, or a filter
+        different from the one `readWrite` has there). A 409 means the map changed during the check: read the
         account again and retry. Returns `data`: {_id, access}.
         """
         path = f"{ADMIN_SERVICE_ACCOUNTS_PATH}/{service_account_id}/access"
