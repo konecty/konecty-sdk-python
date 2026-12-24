@@ -26,6 +26,7 @@ from .services.admin import AdminService
 from .services.aggregation import AggregationService
 from .services.auth import _ENCODE_URI_COMPONENT_SAFE, AuthService
 from .services.change_user import ChangeUserService
+from .services.check_access import CheckAccessService
 from .services.comments import CommentsService
 from .services.export import ExportService
 from .services.files import FilesService
@@ -600,6 +601,32 @@ class KonectyClient:
         return await self._mcp_status.revoke_mcp_connection(connection_id)
 
     @property
+    def _check_access(self) -> CheckAccessService:
+        if not hasattr(self, "_check_access_service"):
+            self._check_access_service = CheckAccessService(self)
+        return self._check_access_service
+
+    async def check_access(
+        self,
+        user_id: str,
+        document: str,
+        record_id: str,
+        *,
+        fields: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Ask whether another person can read and update a record (POST /api/access/check).
+
+        Requires the PAT of a service account created with ``capabilities=["checkAccess"]``.
+        To authorize an action, require both ``canRead`` and ``canUpdate`` and send the
+        ``fields`` it writes: a profile may update a record it does not read. A refusal or a
+        failure raises KonectyAPIError; it never reads as "not allowed".
+        """
+        return await self._check_access.check_access(
+            user_id, document, record_id, fields=fields
+        )
+
+    @property
     def _admin(self) -> AdminService:
         if not hasattr(self, "_admin_service"):
             self._admin_service = AdminService(self)
@@ -636,7 +663,7 @@ class KonectyClient:
         Admin: create a Service Account with a sovereign access map (POST /api/admin/service-accounts).
 
         `access_map` maps document name -> 'read' | 'readWrite'. `capabilities=["metaApply"]` lets
-        the account call `apply_meta_bulk` without data access.
+        the account call `apply_meta_bulk` without data access; `["checkAccess"]`, `check_access`.
         """
         return await self._admin.create_service_account(
             name, username, access_map, capabilities=capabilities
