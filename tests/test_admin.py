@@ -275,6 +275,69 @@ async def test_list_service_accounts_returns_accounts_with_pats(stub_server) -> 
 
 
 @pytest.mark.asyncio
+async def test_create_service_account_sends_group_and_named_profile(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminServiceAccounts.test.ts (describe('group and named access profile', ...))."""
+    data = {
+        "_id": "sa-1",
+        "username": "comercial",
+        "role": {"_id": "r", "name": "r"},
+        "group": {"_id": "g1", "name": "Comercial"},
+        "access": {"defaults": False, "Contact": "EquipeIsolada"},
+    }
+    stub_server.route(
+        "POST", "/api/admin/service-accounts", {"success": True, "data": data}, status=201
+    )
+
+    result = await _client(stub_server).create_service_account(
+        "Comercial",
+        "comercial",
+        {"Contact": {"profile": "EquipeIsolada"}},
+        group={"_id": "g1"},
+    )
+
+    assert stub_server.requests[0]["json"] == {
+        "name": "Comercial",
+        "username": "comercial",
+        "accessMap": {"Contact": {"profile": "EquipeIsolada"}},
+        "group": {"_id": "g1"},
+    }
+    assert result["data"] == data
+
+
+@pytest.mark.asyncio
+async def test_create_service_account_omits_group_when_not_given(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminServiceAccounts.test.ts ('Should leave group out when not given')."""
+    stub_server.route(
+        "POST",
+        "/api/admin/service-accounts",
+        {"success": True, "data": {"_id": "sa-1"}},
+        status=201,
+    )
+
+    await _client(stub_server).create_service_account("X", "x")
+
+    assert "group" not in stub_server.requests[0]["json"]
+
+
+@pytest.mark.asyncio
+async def test_update_service_account_access_sends_named_profile(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminServiceAccounts.test.ts ('Should send { profile } on access update')."""
+    stub_server.route(
+        "PUT",
+        "/api/admin/service-accounts/sa-1/access",
+        {"success": True, "data": {"_id": "sa-1", "access": {"defaults": False, "Contact": "EquipeIsolada"}}},
+    )
+
+    await _client(stub_server).update_service_account_access(
+        "sa-1", {"Contact": {"profile": "EquipeIsolada"}}
+    )
+
+    assert stub_server.requests[0]["json"] == {
+        "accessMap": {"Contact": {"profile": "EquipeIsolada"}}
+    }
+
+
+@pytest.mark.asyncio
 async def test_update_service_account_access_interpolates_id_and_sends_access_map(
     stub_server,
 ) -> None:
