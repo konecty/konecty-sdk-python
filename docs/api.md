@@ -330,6 +330,12 @@ Além das consultas salvas, o Konecty expõe execução direta de consultas cros
 - O stream retornado pelo SDK é um gerador assíncrono; consumir uma única vez; total e meta ficam disponíveis no objeto resultado (total também no header X-Total-Count).
 - **Criador tipado:** O SDK expõe em `lib.feature_types.query_json` classes/dataclasses fortemente tipadas para montar o corpo da query sem builder: `QueryJson`, `QueryRelation`, `QueryFilter`, `QueryFilterCondition`, `QuerySortItem`, `AggregatorSpec`, `ExplicitJoinCondition`. Use propriedades para preencher e chame `to_dict()` no `QueryJson` (ou passe a instância diretamente para `execute_query_json`, que aceita objetos com `to_dict()` ou `model_dump()`). Tipos Literal para `AggregatorName`, `FilterMatch`, `SortDirection` garantem intellisense alinhado ao schema do Konecty.
 
+## Auditoria de conta de serviço
+
+O Konecty só faz a ação de uma conta de serviço depois de gravar a auditoria dela. Se não conseguir, responde HTTP 503 com o código `AUDIT_NOT_RECORDED`, e o SDK levanta `KonectyAuditNotRecordedError` (subclasse de `KonectyAPIError`, com `.code`), também em `delete_one` e no envio de arquivo. `apply_meta_bulk` segue com `KonectyMetaBulkError`, com o código em `.errors`.
+
+Nada foi gravado nem enviado: repita o mesmo pedido. O SDK não repete sozinho. O servidor anuncia a regra em `GET /rest/features` como `audit.serviceAccounts.blocking`. Equivalente TypeScript: `AUDIT_NOT_RECORDED` e `KonectyAuditNotRecordedError` em `@konecty/sdk/Client`.
+
 ## Outros endpoints do Konecty (não utilizados pelo SDK)
 
 O Konecty expõe ainda, entre outros: Menu (list, documents), Data (history, relations, queue, lead/save), File (delete), Auth, health, process, etc. A documentação acima cobre o que o SDK utiliza e o contrato da query customizada.

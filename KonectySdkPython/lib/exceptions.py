@@ -295,6 +295,37 @@ def raise_for_konecty_errors(errors: object) -> None:
     raise KonectyAPIError(errors)
 
 
+#: A ação de uma conta de serviço não foi feita porque o Konecty não conseguiu gravar a
+#: auditoria dela (HTTP 503). Espelha ``AUDIT_NOT_RECORDED`` no SDK TypeScript — manter os
+#: dois em sincronia.
+AUDIT_NOT_RECORDED = "AUDIT_NOT_RECORDED"
+
+
+class KonectyAuditNotRecordedError(KonectyAPIError):
+    """
+    Raised when a service account's action was not performed because its audit record could
+    not be saved. Nothing was written or sent: repeat the same request.
+
+    The server announces the rule in ``GET /rest/features`` as ``audit.serviceAccounts.blocking``.
+    Mirrors KonectyAuditNotRecordedError in the TypeScript SDK (``src/sdk/errors.ts``).
+    """
+
+    def __init__(self, message: Optional[str] = None) -> None:
+        super().__init__(
+            message
+            or "The action was not performed because its audit record could not be saved"
+        )
+        self.code = AUDIT_NOT_RECORDED
+
+
+def raise_if_audit_not_recorded(body: object) -> None:
+    """Lança ``KonectyAuditNotRecordedError`` se o corpo da resposta traz essa recusa."""
+    errors = body.get("errors") if isinstance(body, dict) else None
+    for error in errors if isinstance(errors, list) else []:
+        if isinstance(error, dict) and error.get("code") == AUDIT_NOT_RECORDED:
+            raise KonectyAuditNotRecordedError(error.get("message"))
+
+
 class PivotJobError(KonectyAPIError):
     """
     Raised by run_pivot_job when the job ends ``failed`` or ``canceled``.

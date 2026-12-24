@@ -13,6 +13,7 @@ from .exceptions import (
     KonectyError,
     KonectyValidationError,
     raise_for_konecty_errors,
+    raise_if_audit_not_recorded,
 )
 from .feature_types.kpi import KpiConfig
 from .feature_types.pivot_jobs import CreatePivotJobParams, PivotJob, PivotJobResult
@@ -1055,6 +1056,7 @@ class KonectyClient:
             ) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
                 errors = result.get("errors", [])
                 raise KonectyAPIError(errors)
@@ -1088,6 +1090,7 @@ class KonectyClient:
             ) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
                 errors = result.get("errors", [])
                 raise KonectyAPIError(errors)
@@ -1109,6 +1112,7 @@ class KonectyClient:
             session.put(endpoint, headers=self.headers, json=payload) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
                 errors = result.get("errors", [])
                 raise KonectyAPIError(errors)
@@ -1131,6 +1135,7 @@ class KonectyClient:
             session.delete(endpoint, headers=self.headers, json=payload) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             return result.get("data", [None])[0]
 
     async def get_document(self, document_id: str) -> Optional[KonectyDict]:
