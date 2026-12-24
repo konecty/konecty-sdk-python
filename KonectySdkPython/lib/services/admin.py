@@ -6,7 +6,7 @@ requires an admin session — a regular user gets 403.
 """
 
 import json
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 from urllib.parse import quote
 
 import aiohttp
@@ -23,6 +23,9 @@ ADMIN_META_PATH = "/api/admin/meta"
 META_BULK_PATH = "/api/document"
 
 HookMode = Literal["preserve", "replace"]
+
+#: O que a service account recebe num módulo: `"read"`, `"readWrite"` ou `{"profile": "<nome>"}`.
+AccessGrant = Union[str, Dict[str, str]]
 
 #: `409` — o deployment carrega metadados de um diretório (`METADATA_DIR`); nada é gravável.
 META_ADMIN_CONFIG_READ_ONLY_CODE = "meta-admin-config-read-only"
@@ -105,23 +108,28 @@ class AdminService(BaseService):
         self,
         name: str,
         username: str,
-        access_map: Optional[Dict[str, str]] = None,
+        access_map: Optional[Dict[str, AccessGrant]] = None,
         *,
         capabilities: Optional[List[str]] = None,
+        group: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """
-        POST /api/admin/service-accounts. Wire body: {name, username, accessMap?, capabilities?}.
+        POST /api/admin/service-accounts. Wire body: {name, username, accessMap?, capabilities?, group?}.
 
         `capabilities` grants the account something beyond its access map: `metaApply` (apply
         metadata through `apply_meta_bulk` without data access) and `checkAccess` (ask, through
         `check_access`, whether another person can read and update a record). An unknown
         capability is refused with 400 and nothing is created. Omitted from the body when `None`.
 
-        `access_map` maps document name -> 'read' | 'readWrite'; when omitted the
+        `group` is `{"_id": ...}` of an active Group and is only accepted on creation. Omitted
+        from the body when `None`.
+
+        `access_map` maps document name -> 'read' | 'readWrite' | {"profile": name}, where
+        `profile` is an access profile of the module itself (`<Document>:access:<name>`); when omitted the
         `accessMap` key itself is left out of the request body (matching the TS SDK,
         which passes `accessMap: undefined` and drops it on `JSON.stringify`) — the
         backend treats a missing map the same as an empty one: no access to anything.
-        Returns `data`: {_id, username, role, access, mcpRoleHint?} — 201 on success,
+        Returns `data`: {_id, username, role, group?, access, mcpRoleHint?} — 201 on success,
         409 if the username is already in use.
         """
         payload: Dict[str, Any] = {"name": name, "username": username}
@@ -129,20 +137,23 @@ class AdminService(BaseService):
             payload["accessMap"] = access_map
         if capabilities is not None:
             payload["capabilities"] = capabilities
+        if group is not None:
+            payload["group"] = group
         return await self._post(ADMIN_SERVICE_ACCOUNTS_PATH, json=payload)
 
     async def list_service_accounts(self) -> Dict[str, Any]:
-        """GET /api/admin/service-accounts. Returns `data`: list of {_id, name, username, active, access, pats}."""
+        """GET /api/admin/service-accounts. Returns `data`: list of {_id, name, username, active, group?, access, pats}."""
         return await self._get(ADMIN_SERVICE_ACCOUNTS_PATH)
 
     async def update_service_account_access(
-        self, service_account_id: str, access_map: Dict[str, str]
+        self, service_account_id: str, access_map: Dict[str, AccessGrant]
     ) -> Dict[str, Any]:
         """
         PUT /api/admin/service-accounts/{id}/access. Wire body: {accessMap}.
 
         Replaces the whole access map (a document omitted from `access_map` loses
-        access). Returns `data`: {_id, access}.
+        access). Values are the same as on creation, but the backend refuses here a named
+        profile that deletes records or changes their owner. Returns `data`: {_id, access}.
         """
         path = f"{ADMIN_SERVICE_ACCOUNTS_PATH}/{service_account_id}/access"
         return await self._put(path, json={"accessMap": access_map})
