@@ -286,6 +286,12 @@ class AdminService(BaseService):
         `limit`/`offset` são omitidos da query quando não informados, igual ao TS. Um metadado nunca
         escrito desde o deploy devolve **lista vazia**, não `404`: ausência de histórico não é
         ausência de metadado.
+
+        Cada entrada traz `operation` (`create`, `update`, `delete`, `rollback` ou `baseline`) e, só
+        nas versões gravadas pelo apply de um módulo, `module: {"name", "version"}` (Konecty #6323).
+        `baseline` é o estado que já estava no tenant quando o apply em massa alterou pela primeira
+        vez um metadado sem histórico. Sem `module`, a mudança é do tenant (avulsa, rollback, apply
+        sem módulo).
         """
         params: Dict[str, Any] = {}
         if limit is not None:
