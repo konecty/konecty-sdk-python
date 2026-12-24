@@ -153,7 +153,9 @@ class AdminService(BaseService):
 
         Replaces the whole access map (a document omitted from `access_map` loses
         access). Values are the same as on creation, but the backend refuses here a named
-        profile that deletes records or changes their owner. Returns `data`: {_id, access}.
+        profile with any permission beyond `readWrite` (deleting, changing the owner, changing
+        another person's password). A 409 means the map changed during the check: read the
+        account again and retry. Returns `data`: {_id, access}.
         """
         path = f"{ADMIN_SERVICE_ACCOUNTS_PATH}/{service_account_id}/access"
         return await self._put(path, json={"accessMap": access_map})
