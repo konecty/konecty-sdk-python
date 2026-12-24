@@ -332,7 +332,7 @@ Além das consultas salvas, o Konecty expõe execução direta de consultas cros
 
 ## Auditoria de conta de serviço
 
-O Konecty só faz a ação de uma conta de serviço depois de gravar a auditoria dela. Se não conseguir, responde HTTP 503 com o código `AUDIT_NOT_RECORDED`, e o SDK levanta `KonectyAuditNotRecordedError` (subclasse de `KonectyAPIError`, com `.code`), também em `delete_one` e no envio de arquivo. `apply_meta_bulk` segue com `KonectyMetaBulkError`, com o código em `.errors`.
+O Konecty só faz a ação de uma conta de serviço depois de gravar a auditoria dela. Se não conseguir, responde HTTP 503 com o código `AUDIT_NOT_RECORDED`, e o SDK levanta `KonectyAuditNotRecordedError` (subclasse de `KonectyAPIError`, com `.code`), também em `delete_one` e no envio de arquivo. `upload_file_post` devolve a resposta sem ler o corpo, e por isso só levanta com o HTTP 503. `apply_meta_bulk` segue com `KonectyMetaBulkError`, com o código em `.errors`.
 
 Nada foi gravado nem enviado: repita o mesmo pedido. O SDK não repete sozinho. O servidor anuncia a regra em `GET /rest/features` como `audit.serviceAccounts.blocking`. Equivalente TypeScript: `AUDIT_NOT_RECORDED` e `KonectyAuditNotRecordedError` em `@konecty/sdk/Client`.
 

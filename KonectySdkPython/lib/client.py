@@ -12,8 +12,8 @@ from .exceptions import (
     KonectyAPIError,
     KonectyError,
     KonectyValidationError,
-    raise_for_konecty_errors,
     raise_if_audit_not_recorded,
+    raise_for_konecty_errors,
 )
 from .feature_types.kpi import KpiConfig
 from .feature_types.pivot_jobs import CreatePivotJobParams, PivotJob, PivotJobResult
