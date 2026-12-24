@@ -716,7 +716,7 @@ class KonectyClient:
         `data["preservedHooks"]`; para remover um hook, envie `None` naquele campo.
 
         Com `expected_version` (a `version` de `read_meta`), nada é gravado se o metadado mudou
-        depois dela: `KonectyAPIError` com `code` `CONFLICT`. Sem ela, a última gravação vence.
+        depois dela: `KonectyConflictError`. Sem ela, a última gravação vence.
         """
         return await self._admin.upsert_meta(
             document, type, body, expected_version=expected_version

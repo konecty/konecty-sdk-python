@@ -33,7 +33,7 @@ during the parallel implementation.
 import pytest
 
 from KonectySdkPython.lib.client import KonectyClient
-from KonectySdkPython.lib.exceptions import KonectyAPIError
+from KonectySdkPython.lib.exceptions import KonectyAPIError, KonectyConflictError
 
 FAKE_AUTH_ID = "fake-admin-auth-id-not-a-real-token"
 
@@ -790,10 +790,11 @@ async def test_upsert_meta_surfaces_the_version_conflict(stub_server) -> None:
     errors = [{"message": "Meta Contact was changed after version 7", "code": "CONFLICT", "recordId": "Contact"}]
     stub_server.route("PUT", "/api/admin/meta/Contact/document", {"success": False, "errors": errors}, status=409)
 
-    with pytest.raises(KonectyAPIError) as exc:
+    with pytest.raises(KonectyConflictError) as exc:
         await _client(stub_server).upsert_meta("Contact", "document", {}, expected_version=7)
 
     assert exc.value.args[0] == errors
+    assert (exc.value.code, exc.value.record_ids) == ("CONFLICT", ["Contact"])
 
 
 @pytest.mark.asyncio

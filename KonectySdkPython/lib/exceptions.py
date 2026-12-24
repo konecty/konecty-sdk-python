@@ -295,6 +295,39 @@ def raise_for_konecty_errors(errors: object) -> None:
     raise KonectyAPIError(errors)
 
 
+#: Código da recusa do ``update`` com ``check_updated_at``: o registro mudou depois
+#: do ``_updatedAt`` enviado, e nada foi gravado. Espelha ``CONFLICT`` no SDK
+#: TypeScript — manter os dois em sincronia.
+CONFLICT = "CONFLICT"
+
+
+class KonectyConflictError(KonectyAPIError):
+    """
+    Raised by ``update`` and ``update_one`` with ``check_updated_at=True`` when a record
+    changed after the given ``_updatedAt``. Nothing in the request was written.
+
+    ``record_ids`` lists the records that changed. Read them again and reapply the change
+    on the current values. The TypeScript SDK returns the same ``errors`` instead of raising.
+    """
+
+    def __init__(self, errors: List[Dict[str, Any]]) -> None:
+        super().__init__(errors)
+        self.code = CONFLICT
+        self.record_ids = [error["recordId"] for error in errors]
+
+
+def raise_for_update_errors(errors: List[Dict[str, Any]]) -> None:
+    """Lança ``KonectyConflictError`` no conflito e ``KonectyAPIError`` nas outras recusas."""
+    conflicts = [
+        error
+        for error in errors
+        if isinstance(error, dict) and error.get("code") == CONFLICT
+    ]
+    if conflicts:
+        raise KonectyConflictError(conflicts)
+    raise KonectyAPIError(errors)
+
+
 class PivotJobError(KonectyAPIError):
     """
     Raised by run_pivot_job when the job ends ``failed`` or ``canceled``.

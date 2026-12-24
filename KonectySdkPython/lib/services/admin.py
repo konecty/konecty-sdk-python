@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import aiohttp
 
-from ..exceptions import KonectyMetaBulkError
+from ..exceptions import KonectyAPIError, KonectyMetaBulkError, raise_for_update_errors
 from ..http import request_raw
 from .base import BaseService
 
@@ -277,15 +277,20 @@ class AdminService(BaseService):
         preservado".
 
         Com `expected_version` (a `version` de `read_meta`), nada é gravado se o metadado mudou
-        depois dela: `KonectyAPIError`, com `code` `CONFLICT` e `recordId` em `args[0][0]`. Sem ela,
-        a última gravação vence. Um servidor anterior a ignora sem avisar: confira
+        depois dela: `KonectyConflictError`, com o `_id` do metadado em `record_ids`. Sem ela, a
+        última gravação vence. Um servidor anterior a ignora sem avisar: confira
         `admin.meta.upsert.expectedVersion` em `GET /rest/features`.
         """
-        return await self._put(
-            f"{ADMIN_META_PATH}/{_segment(document)}/{_segment(type)}",
-            params=None if expected_version is None else {"expectedVersion": expected_version},
-            json=body,
-        )
+        try:
+            return await self._put(
+                f"{ADMIN_META_PATH}/{_segment(document)}/{_segment(type)}",
+                params=None if expected_version is None else {"expectedVersion": expected_version},
+                json=body,
+            )
+        except KonectyAPIError as error:
+            if error.args and isinstance(error.args[0], list):
+                raise_for_update_errors(error.args[0])
+            raise
 
     async def delete_meta(self, document: str, type: str) -> Dict[str, Any]:
         """
