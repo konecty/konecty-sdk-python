@@ -22,7 +22,7 @@ from .filters import KonectyFilter, KonectyFindParams
 from .http import StreamResponse
 from .http import request as _http_request
 from .serialization import json_serial
-from .services.admin import AdminService
+from .services.admin import AccessGrant, AdminService
 from .services.aggregation import AggregationService
 from .services.auth import _ENCODE_URI_COMPONENT_SAFE, AuthService
 from .services.change_user import ChangeUserService
@@ -655,18 +655,20 @@ class KonectyClient:
         self,
         name: str,
         username: str,
-        access_map: Optional[Dict[str, str]] = None,
+        access_map: Optional[Dict[str, AccessGrant]] = None,
         *,
         capabilities: Optional[List[str]] = None,
+        group: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """
         Admin: create a Service Account with a sovereign access map (POST /api/admin/service-accounts).
 
-        `access_map` maps document name -> 'read' | 'readWrite'. `capabilities=["metaApply"]` lets
+        `access_map` maps document name -> 'read' | 'readWrite' | {"profile": name}. `group={"_id": ...}`
+        puts the account in an active Group, only on creation. `capabilities=["metaApply"]` lets
         the account call `apply_meta_bulk` without data access; `["checkAccess"]`, `check_access`.
         """
         return await self._admin.create_service_account(
-            name, username, access_map, capabilities=capabilities
+            name, username, access_map, capabilities=capabilities, group=group
         )
 
     async def apply_meta_bulk(
@@ -744,7 +746,7 @@ class KonectyClient:
         return await self._admin.list_service_accounts()
 
     async def update_service_account_access(
-        self, service_account_id: str, access_map: Dict[str, str]
+        self, service_account_id: str, access_map: Dict[str, AccessGrant]
     ) -> Dict[str, Any]:
         """Admin: replace a Service Account's access map (PUT /api/admin/service-accounts/{id}/access)."""
         return await self._admin.update_service_account_access(
