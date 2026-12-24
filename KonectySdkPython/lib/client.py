@@ -13,6 +13,7 @@ from .exceptions import (
     KonectyError,
     KonectyValidationError,
     raise_for_konecty_errors,
+    raise_for_update_errors,
 )
 from .feature_types.kpi import KpiConfig
 from .feature_types.pivot_jobs import CreatePivotJobParams, PivotJob, PivotJobResult
@@ -1075,8 +1076,15 @@ class KonectyClient:
             return result_data[0]
 
     async def update_one(
-        self, module: str, id: str, updatedAt: datetime, data: KonectyDict
+        self,
+        module: str,
+        id: str,
+        updatedAt: datetime,
+        data: KonectyDict,
+        *,
+        check_updated_at: bool = False,
     ) -> Optional[KonectyDict]:
+        """Altera um registro. ``check_updated_at``: ver ``update``."""
         endpoint = f"/rest/data/{module}"
         cleaned_data = {
             k: v for k, v in data.items() if k not in KONECTY_UPDATE_IGNORE_FIELDS
@@ -1089,6 +1097,7 @@ class KonectyClient:
                 }
             ],
             "data": json.loads(json.dumps(cleaned_data, default=json_serial)),
+            **({"checkUpdatedAt": True} if check_updated_at else {}),
         }
         async with (
             aiohttp.ClientSession(base_url=self.base_url) as session,
@@ -1100,13 +1109,24 @@ class KonectyClient:
         ):
             result = await response.json()
             if not result.get("success", False):
-                errors = result.get("errors", [])
-                raise KonectyAPIError(errors)
+                raise_for_update_errors(result.get("errors", []))
             return result.get("data", [None])[0]
 
     async def update(
-        self, module: str, ids: list[KonectyUpdateId], data: KonectyDict
+        self,
+        module: str,
+        ids: list[KonectyUpdateId],
+        data: KonectyDict,
+        *,
+        check_updated_at: bool = False,
     ) -> list[KonectyDict]:
+        """
+        Altera os registros. Por padrão a última gravação vence, mesmo com ``_updatedAt`` antigo.
+
+        Com ``check_updated_at=True``, se algum registro mudou depois do ``_updatedAt`` enviado,
+        nada é gravado e levanta ``KonectyConflictError``, com os ``record_ids``. A data precisa
+        de fuso. Servidor sem ``data.update.checkUpdatedAt`` em ``GET /rest/features`` ignora a opção.
+        """
         endpoint = f"/rest/data/{module}"
         cleaned_data = {
             k: v for k, v in data.items() if k not in KONECTY_UPDATE_IGNORE_FIELDS
@@ -1114,6 +1134,7 @@ class KonectyClient:
         payload = {
             "ids": [id.to_dict() for id in ids],
             "data": json.loads(json.dumps(cleaned_data, default=json_serial)),
+            **({"checkUpdatedAt": True} if check_updated_at else {}),
         }
         async with (
             aiohttp.ClientSession(base_url=self.base_url) as session,
@@ -1121,8 +1142,7 @@ class KonectyClient:
         ):
             result = await response.json()
             if not result.get("success", False):
-                errors = result.get("errors", [])
-                raise KonectyAPIError(errors)
+                raise_for_update_errors(result.get("errors", []))
             return result.get("data", [])
 
     async def delete_one(

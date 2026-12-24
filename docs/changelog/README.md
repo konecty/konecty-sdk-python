@@ -4,6 +4,7 @@ Histórico de alterações do Konecty SDK Python. Cada entrada é um arquivo mar
 
 ## Índice por data
 
+- [2026-12-24 — Conferência de conflito no `update` (`check_updated_at`)](2026-12-24_conferencia-de-conflito-no-update.md)
 - [2026-12-24 — Conferência de versão em `upsert_meta`](2026-12-24_versao-na-gravacao-de-metadado.md)
 - [2026-12-24 — `authCookieHttpOnly` nas respostas de sessão](2026-12-24_cookie-de-sessao-httponly.md)
 - [2026-12-22 — Próximo da roleta (`get_next_on_queue`)](2026-12-22_proximo-da-roleta.md)
