@@ -70,15 +70,37 @@ DOWN = {"success": False, "errors": [{"message": "Internal server error", "code"
         (401, {"errors": [{"message": "Unauthorized", "code": "UNAUTHORIZED"}]}, {"logged": False}),
         (500, DOWN, {"logged": False, "errors": DOWN["errors"]}),
         (502, "<html></html>", {"logged": False, "errors": [{"message": "502 - Bad Gateway"}]}),
+        (502, "{upstream error", {"logged": False, "errors": [{"message": "502 - Bad Gateway"}]}),
         (429, {"message": "slow down"}, {"logged": False, "errors": [{"message": "429 - Too Many Requests"}]}),
     ],
 )
 async def test_info_tells_no_session_from_unknown(stub_server, status, body, expected) -> None:
     """Hub #6715. Same input and output as `src/__test__/api/info.test.ts` in the TypeScript SDK
     (describe 'Konecty info (sem sessão ou não deu para saber)')."""
-    answer = web.Response(status=status, text=body, content_type="text/html") if isinstance(body, str) else body
+    content_type = "application/json" if str(body).startswith("{") else "text/html"
+    answer = web.Response(status=status, text=body, content_type=content_type) if isinstance(body, str) else body
     stub_server.route("GET", "/rest/auth/info", answer, status)
 
     result = await KonectyClient(base_url=stub_server.base_url, token=FAKE_AUTH_ID).info()
 
     assert result == expected
+
+
+@pytest.mark.asyncio
+async def test_info_error_body_with_invalid_bytes_is_unknown(stub_server) -> None:
+    """In the TypeScript SDK `Response.text()` never fails; here decoding the body can."""
+    answer = web.Response(status=502, body=b'{"a": "\xff"}', content_type="application/json")
+    stub_server.route("GET", "/rest/auth/info", answer)
+
+    result = await KonectyClient(base_url=stub_server.base_url, token=FAKE_AUTH_ID).info()
+
+    assert result == {"logged": False, "errors": [{"message": "502 - Bad Gateway"}]}
+
+
+@pytest.mark.asyncio
+async def test_info_still_raises_on_unreadable_success(stub_server) -> None:
+    answer = web.Response(status=200, text="{oops", content_type="application/json")
+    stub_server.route("GET", "/rest/auth/info", answer)
+
+    with pytest.raises(ValueError):
+        await KonectyClient(base_url=stub_server.base_url, token=FAKE_AUTH_ID).info()
