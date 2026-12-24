@@ -550,7 +550,8 @@ class KonectyClient:
         """
         Get the session user (GET /rest/auth/info), including ``user["redirectURL"]``.
 
-        Returns ``{"logged": False}`` without a token or when the server refuses the session.
+        Returns ``{"logged": False}`` without a token or when the server refuses the session, and adds
+        ``errors`` when the session state is unknown (server failure, gateway): it may still be alive.
         """
         return await self._auth.info()
 

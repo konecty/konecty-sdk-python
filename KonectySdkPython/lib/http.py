@@ -114,7 +114,9 @@ async def request(
             if response.status >= 400:
                 errors = body.get("errors", []) if isinstance(body, dict) else []
                 logger.error("API error %s: %s", response.status, errors)
-                raise KonectyAPIError(errors)
+                error = KonectyAPIError(errors)
+                error.status = response.status
+                raise error
             if isinstance(body, dict) and body.get("success") is False:
                 errors = body.get("errors", [])
                 logger.error(errors)
