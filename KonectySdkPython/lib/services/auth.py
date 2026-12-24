@@ -244,8 +244,8 @@ class AuthService(BaseService):
             return await self._get(USER_INFO_PATH)
         except KonectyAPIError as error:
             return _info_without_user(error.status, error.args[0])
-        except aiohttp.ContentTypeError as error:
+        except (aiohttp.ContentTypeError, ValueError) as error:
             # Erro sem corpo JSON: o http layer tenta ler JSON antes de olhar o status.
-            if error.status >= 400:
+            if getattr(error, "status", 0) >= 400:
                 return _info_without_user(error.status, None)
             raise
