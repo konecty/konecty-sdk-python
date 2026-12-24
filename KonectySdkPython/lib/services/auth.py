@@ -121,6 +121,10 @@ class AuthService(BaseService):
         as the message plus the machine-readable ``code`` — and leaves the client
         authentication state untouched. The error subclasses KonectyAPIError, so callers
         catching that keep working.
+
+        The response carries ``authCookieHttpOnly: True`` when the namespace has the option on.
+        A web app that relays the session to a browser must then write its own ``_authTokenId``
+        with ``HttpOnly`` too, or it recreates the readable copy the option removes.
         """
         payload: Dict[str, Any] = {"code": code}
         if geolocation is not None:
@@ -196,7 +200,9 @@ class AuthService(BaseService):
 
     async def get_login_options(self) -> Dict[str, Any]:
         """GET /api/auth/login-options. Flags: passwordEnabled, emailOtpEnabled,
-        whatsAppOtpEnabled, webauthnEnabled, webauthnRequired, googleEnabled."""
+        whatsAppOtpEnabled, webauthnEnabled, webauthnRequired, googleEnabled. Also
+        authCookieSuffix (str) and authCookieHttpOnly (bool: the server writes the session
+        cookie with HttpOnly); both are absent on servers that do not know them."""
         return await self._get(LOGIN_OPTIONS_PATH)
 
     async def info(self) -> Dict[str, Any]:
@@ -207,7 +213,8 @@ class AuthService(BaseService):
         ``locale``, ``namespace`` and ``redirectURL`` — the page to open the interface on, or
         None when the user record sets none. In a support session (see ``impersonate``) it also
         carries ``impersonatedBy`` (``{"_id", "name"}`` of the admin) and ``impersonationExpiresAt``
-        (ISO 8601). Keys are the wire names, as in the TypeScript SDK.
+        (ISO 8601). Keys are the wire names, as in the TypeScript SDK. The top level carries
+        ``authCookieHttpOnly: True`` when the namespace has the option on.
 
         Same contract as ``KonectyClient.info()`` in the TypeScript SDK: without a token there is
         no session to ask about, so no request goes out; a 4xx/5xx answer means not logged. Both
