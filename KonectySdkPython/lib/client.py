@@ -702,15 +702,25 @@ class KonectyClient:
         return await self._admin.read_meta(document)
 
     async def upsert_meta(
-        self, document: str, type: str, body: Dict[str, Any]
+        self,
+        document: str,
+        type: str,
+        body: Dict[str, Any],
+        *,
+        expected_version: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Admin: grava o metadado singleton de um tipo (PUT /api/admin/meta/{document}/{type}).
 
         Campo de hook que o `body` omite é preservado do metadado já gravado e volta nomeado em
         `data["preservedHooks"]`; para remover um hook, envie `None` naquele campo.
+
+        Com `expected_version` (a `version` de `read_meta`), nada é gravado se o metadado mudou
+        depois dela: `KonectyAPIError` com `code` `CONFLICT`. Sem ela, a última gravação vence.
         """
-        return await self._admin.upsert_meta(document, type, body)
+        return await self._admin.upsert_meta(
+            document, type, body, expected_version=expected_version
+        )
 
     async def delete_meta(self, document: str, type: str) -> Dict[str, Any]:
         """Admin: remove e versiona a remoção (DELETE /api/admin/meta/{document}/{type})."""

@@ -243,10 +243,22 @@ class AdminService(BaseService):
         return await self._get(ADMIN_META_PATH)
 
     async def read_meta(self, document: str) -> Dict[str, Any]:
-        """GET /api/admin/meta/:document. `404` quando o metadado não existe."""
+        """
+        GET /api/admin/meta/:document. `404` quando o metadado não existe.
+
+        `version`, ao lado de `data`, é a do histórico (`0` sem histórico) e vale como
+        `expected_version` de `upsert_meta`. Ausente com `METADATA_DIR` e em servidor anterior.
+        """
         return await self._get(f"{ADMIN_META_PATH}/{_segment(document)}")
 
-    async def upsert_meta(self, document: str, type: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    async def upsert_meta(
+        self,
+        document: str,
+        type: str,
+        body: Dict[str, Any],
+        *,
+        expected_version: Optional[int] = None,
+    ) -> Dict[str, Any]:
         """
         PUT /api/admin/meta/:document/:type — grava o metadado singleton de um tipo
         (`document`, `composite`, `namespace`).
@@ -263,8 +275,17 @@ class AdminService(BaseService):
         hook, envie `None` explícito naquele campo. A chave está **ausente** quando o deployment é
         anterior ao contrato — ausente significa "este servidor não informa", não "nada foi
         preservado".
+
+        Com `expected_version` (a `version` de `read_meta`), nada é gravado se o metadado mudou
+        depois dela: `KonectyAPIError`, com `code` `CONFLICT` e `recordId` em `args[0][0]`. Sem ela,
+        a última gravação vence. Um servidor anterior a ignora sem avisar: confira
+        `admin.meta.upsert.expectedVersion` em `GET /rest/features`.
         """
-        return await self._put(f"{ADMIN_META_PATH}/{_segment(document)}/{_segment(type)}", json=body)
+        return await self._put(
+            f"{ADMIN_META_PATH}/{_segment(document)}/{_segment(type)}",
+            params=None if expected_version is None else {"expectedVersion": expected_version},
+            json=body,
+        )
 
     async def delete_meta(self, document: str, type: str) -> Dict[str, Any]:
         """

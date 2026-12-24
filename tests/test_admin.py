@@ -765,6 +765,38 @@ async def test_upsert_meta_omits_preserved_hooks_on_an_older_deployment(stub_ser
 
 
 @pytest.mark.asyncio
+async def test_upsert_meta_sends_the_version_read(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should send the version that readMeta returned...'."""
+    stub_server.route("GET", "/api/admin/meta/Contact", {"success": True, "data": {"_id": "Contact", "type": "document"}, "version": 7})
+    stub_server.route("PUT", "/api/admin/meta/Contact/document", {"success": True, "data": {"version": 8}})
+    client = _client(stub_server)
+
+    read = await client.read_meta("Contact")
+    await client.upsert_meta("Contact", "document", {}, expected_version=read["version"])
+    await client.upsert_meta("Contact", "document", {}, expected_version=0)
+    await client.upsert_meta("Contact", "document", {})
+
+    # Os mesmos bytes do SDK TypeScript.
+    assert [request["raw_path"] for request in stub_server.requests if request["method"] == "PUT"] == [
+        "/api/admin/meta/Contact/document?expectedVersion=7",
+        "/api/admin/meta/Contact/document?expectedVersion=0",
+        "/api/admin/meta/Contact/document",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_upsert_meta_surfaces_the_version_conflict(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should surface the 409 CONFLICT with the recordId'."""
+    errors = [{"message": "Meta Contact was changed after version 7", "code": "CONFLICT", "recordId": "Contact"}]
+    stub_server.route("PUT", "/api/admin/meta/Contact/document", {"success": False, "errors": errors}, status=409)
+
+    with pytest.raises(KonectyAPIError) as exc:
+        await _client(stub_server).upsert_meta("Contact", "document", {}, expected_version=7)
+
+    assert exc.value.args[0] == errors
+
+
+@pytest.mark.asyncio
 async def test_upsert_meta_surfaces_the_read_only_config_code(stub_server) -> None:
     """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should surface the 409 read-only-config code'."""
     stub_server.route(
