@@ -278,7 +278,7 @@ except KonectyConflictError as conflict:
 ```
 
 - A data precisa de fuso: com `datetime` sem fuso, o servidor responde `VALIDATION_ERROR`.
-- Tempo esgotado ou conexão caída não diz se a gravação aconteceu: leia o registro antes de repetir.
+- `KonectyAPIError` com `code` `INTERNAL_ERROR` em `args[0]`, ou sem `code`, tempo esgotado e conexão caída não dizem se a gravação aconteceu: leia o registro antes de repetir. Tratar só `KonectyConflictError` não cobre esses casos.
 - Exige um Konecty com `data.update.checkUpdatedAt` em `GET /rest/features`. O anterior ignora a opção.
 
 O SDK não envia no `data` os campos em `KONECTY_UPDATE_IGNORE_FIELDS` (\_id, code, \_updatedAt, \_createdAt, \_createdBy). O tipo `KonectyUpdateId` e `KonectyDateTime` em types.py garantem o formato correto.
