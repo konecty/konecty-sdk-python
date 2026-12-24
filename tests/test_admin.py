@@ -798,6 +798,17 @@ async def test_upsert_meta_surfaces_the_version_conflict(stub_server) -> None:
 
 
 @pytest.mark.asyncio
+async def test_upsert_meta_keeps_an_error_body_that_is_not_a_list(stub_server) -> None:
+    """Um proxy no caminho pode responder `errors` em texto: segue `KonectyAPIError`, com o que veio."""
+    stub_server.route("PUT", "/api/admin/meta/Contact/document", {"errors": "Bad gateway"}, status=502)
+
+    with pytest.raises(KonectyAPIError) as exc:
+        await _client(stub_server).upsert_meta("Contact", "document", {}, expected_version=7)
+
+    assert exc.value.args == ("Bad gateway",)
+
+
+@pytest.mark.asyncio
 async def test_upsert_meta_surfaces_the_read_only_config_code(stub_server) -> None:
     """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should surface the 409 read-only-config code'."""
     stub_server.route(
