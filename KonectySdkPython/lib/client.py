@@ -12,6 +12,7 @@ from .exceptions import (
     KonectyAPIError,
     KonectyError,
     KonectyValidationError,
+    raise_if_audit_not_recorded,
     raise_for_konecty_errors,
     raise_for_update_errors,
 )
@@ -1057,6 +1058,7 @@ class KonectyClient:
             ) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
                 errors = result.get("errors", [])
                 raise KonectyAPIError(errors)
@@ -1098,6 +1100,7 @@ class KonectyClient:
             ) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
                 raise_for_update_errors(result.get("errors", []))
             return result.get("data", [None])[0]
@@ -1131,6 +1134,7 @@ class KonectyClient:
             session.put(endpoint, headers=self.headers, json=payload) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
                 raise_for_update_errors(result.get("errors", []))
             return result.get("data", [])
@@ -1152,6 +1156,7 @@ class KonectyClient:
             session.delete(endpoint, headers=self.headers, json=payload) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             return result.get("data", [None])[0]
 
     async def get_document(self, document_id: str) -> Optional[KonectyDict]:

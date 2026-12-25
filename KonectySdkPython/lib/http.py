@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional, Tuple, Union
 
 import aiohttp
 
-from .exceptions import KonectyAPIError
+from .exceptions import KonectyAPIError, raise_if_audit_not_recorded
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +116,7 @@ async def request(
                 # O corpo diz ser JSON e não é. O tipo da exceção fica, para quem já o captura; `info` precisa do status.
                 error.status = response.status
                 raise
+            raise_if_audit_not_recorded(body)
             if response.status >= 400:
                 errors = body.get("errors", []) if isinstance(body, dict) else []
                 logger.error("API error %s: %s", response.status, errors)

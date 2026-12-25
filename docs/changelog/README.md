@@ -6,6 +6,7 @@ Histórico de alterações do Konecty SDK Python. Cada entrada é um arquivo mar
 
 - [2026-12-24 — Conferência de conflito no `update` (`check_updated_at`)](2026-12-24_conferencia-de-conflito-no-update.md)
 - [2026-12-24 — `authCookieHttpOnly` nas respostas de sessão](2026-12-24_cookie-de-sessao-httponly.md)
+- [2026-12-24 — Auditoria não gravada (`KonectyAuditNotRecordedError`)](2026-12-24_auditoria-nao-gravada.md)
 - [2026-12-22 — Próximo da roleta (`get_next_on_queue`)](2026-12-22_proximo-da-roleta.md)
 - [2026-12-23 — Permissão de outra pessoa (`check_access`)](2026-12-23_permissao-de-outra-pessoa.md)
 - [2026-11-26 — `konecty-cli metas` (base + delta)](2026-11-26_konecty-cli-metas.md)
