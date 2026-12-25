@@ -15,6 +15,12 @@ class KonectyAPIError(KonectyError):
     #: Status HTTP da resposta de erro, quando a exceção vem de ``lib/http.py``.
     status: Optional[int] = None
 
+    #: Mensagem do servidor, quando ``args[0]`` é a lista de ``errors`` (ver ``error_with_errors_list``).
+    _text: Optional[str] = None
+
+    def __str__(self) -> str:
+        return self._text if self._text is not None else super().__str__()
+
 
 class KonectyGoogleSessionError(KonectyAPIError):
     """
@@ -330,7 +336,8 @@ def typed_konecty_error(errors: object) -> Optional[KonectyAPIError]:
     for error in errors if isinstance(errors, list) else []:
         if not isinstance(error, dict):
             continue
-        exception_class = _ERROR_BY_CODE.get(error.get("code"))
+        code = error.get("code")
+        exception_class = _ERROR_BY_CODE.get(code) if isinstance(code, str) else None
         if exception_class is not None:
             # `message` ausente OU `None`: cai no default da própria exceção, como o SDK
             # TS faz (`new Klass(message ?? undefined)` usa o default do construtor).
@@ -338,6 +345,19 @@ def typed_konecty_error(errors: object) -> Optional[KonectyAPIError]:
             message = error.get("message")
             return exception_class(message) if message else exception_class()
     return None
+
+
+def error_with_errors_list(errors: object) -> KonectyAPIError:
+    """
+    O erro das rotas em que ``args[0]`` sempre foi a lista de ``errors``. A exceção própria também
+    a leva ali, para quem lê ``error.args[0][0]["code"]``; ``str(error)`` é a mensagem do servidor.
+    """
+    error = typed_konecty_error(errors)
+    if error is None:
+        return KonectyAPIError(errors)
+    error._text = str(error)
+    error.args = (errors,)
+    return error
 
 
 def raise_for_konecty_errors(errors: object) -> None:

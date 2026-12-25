@@ -97,10 +97,12 @@ A recusa do filtro ou da ordenação por um campo desses traz o código `FIELD_N
 `PivotJobError`, com `code` `internal` e a mensagem do servidor.
 
 `find_stream`, `get_graph`, `export_list`, `execute_query_json` e `execute_query_sql` levantam também os outros erros com
-classe própria (`KonectySortLimitError`, os de `within_radius`), onde antes vinha `aiohttp.ClientResponseError`: quem captura
-só essa precisa capturar `KonectyAPIError` também. As demais falhas desses métodos seguem com `ClientResponseError`. Em KPI
-e gráfico, o erro do pedido responde 400, e não mais 500, nos servidores que têm este código: confira se quem repete em 5xx
-depende disso.
+classe própria (`KonectySortLimitError`, os de `within_radius`). Nesses métodos, a exceção é também
+`aiohttp.ClientResponseError`, com `status`, `headers` e `request_info`: quem já capturava essa não precisa mudar nada. A
+`message` é a do servidor, e `code` é o código do servidor, não o apelido obsoleto de `status`. As demais falhas seguem só com
+`ClientResponseError`.
+
+Em `count_stream`, `get_kpi` e `get_pivot`, `args[0]` segue com a lista de `errors`, e `str(error)` é a mensagem.
 
 Equivalente TypeScript: `KonectyFieldNotReadableError` exportado de `@konecty/sdk/Client`.
 
@@ -358,13 +360,13 @@ Além das consultas salvas, o Konecty expõe execução direta de consultas cros
 
 - **Corpo:** Objeto CrossModuleQuery: document (obrigatório), filter, fields, sort, limit (default 1000, máx. 100_000), start (default 0), relations (array, máx. 10), groupBy, aggregators, includeTotal (default true), includeMeta (default false). Cada relação: document, lookup, on (left/right opcional), filter, fields, sort, limit, start, aggregators (obrigatório, pelo menos um por relação), relations (aninhadas, máx. 10, profundidade máx. 2). Constantes do servidor: MAX_RELATIONS=10, MAX_NESTING_DEPTH=2, MAX_RELATION_LIMIT=100_000.
 - **Resposta:** Content-Type application/x-ndjson. Primeira linha pode ser um objeto com chave \_meta (quando includeMeta é true), contendo success, document, relations, warnings, executionTimeMs, total. As demais linhas são um objeto JSON por registro. Header X-Total-Count quando includeTotal.
-- **Erro:** Em falha o servidor pode retornar status 400 ou 500; o corpo em NDJSON contém uma linha com \_meta e success false e lista errors. O SDK converte em KonectyAPIError.
+- **Erro:** Em falha o servidor pode retornar status 400 ou 500; o corpo em NDJSON contém uma linha com \_meta e success false e lista errors. O código que tem classe própria vira essa classe; os outros viram `aiohttp.ClientResponseError`.
 
 ### POST /rest/query/sql
 
 - **Corpo:** Objeto com sql (string obrigatória), includeTotal (boolean, default true), includeMeta (boolean, default false). O servidor converte a SQL em CrossModuleQuery (parser estilo MySQL; apenas SELECT; comprimento máximo 10_000 caracteres) e executa pelo mesmo motor.
 - **Resposta:** Mesmo formato NDJSON e header X-Total-Count que query/json.
-- **Erro:** SQL inválida ou erro de parse retornam 400 com linha NDJSON \_meta e success false e errors (ex.: mensagem SqlParseError). O SDK converte em KonectyAPIError.
+- **Erro:** SQL inválida ou erro de parse retornam 400 com linha NDJSON \_meta e success false e errors (ex.: mensagem SqlParseError). O SDK levanta `aiohttp.ClientResponseError`, com `status` 400.
 
 ### Uso e caveats
 
