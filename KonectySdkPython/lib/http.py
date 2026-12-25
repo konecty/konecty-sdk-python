@@ -1,11 +1,17 @@
 """HTTP helpers for Konecty API requests. Used by KonectyClient and services."""
 
+import json as jsonlib
 import logging
 from typing import Any, Dict, Optional, Tuple, Union
 
 import aiohttp
 
-from .exceptions import KonectyAPIError, raise_if_audit_not_recorded
+from .exceptions import (
+    KonectyAPIError,
+    raise_for_konecty_errors,
+    raise_if_audit_not_recorded,
+    typed_konecty_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +42,28 @@ class StreamResponse:
     async def __aexit__(self, *args: Any) -> None:
         await self._response.release()
         await self._session.close()
+
+
+async def _raise_for_status(response: aiohttp.ClientResponse) -> None:
+    """
+    ``raise_for_status`` das rotas cuja resposta de sucesso não é JSON (stream e bytes).
+
+    Lê o corpo antes: a recusa com código da tabela levanta a exceção própria, e as outras
+    seguem com ``ClientResponseError``. A consulta cruzada traz os ``errors`` dentro de ``_meta``.
+    """
+    if response.status < 400:
+        return
+    try:
+        body = jsonlib.loads(await response.text())
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        envelope = body["_meta"] if isinstance(body.get("_meta"), dict) else body
+        error = typed_konecty_error(envelope.get("errors"))
+        if error is not None:
+            error.status = response.status
+            raise error
+    response.raise_for_status()
 
 
 async def request_raw(
@@ -99,7 +127,7 @@ async def request(
         # Until StreamResponse owns the session, a failure here must close it or it leaks.
         try:
             response = await session.request(method, url, **kwargs)
-            response.raise_for_status()
+            await _raise_for_status(response)
         except BaseException:
             await session.close()
             raise
@@ -108,7 +136,7 @@ async def request(
     async with aiohttp.ClientSession() as session:
         async with session.request(method, url, **kwargs) as response:
             if return_bytes:
-                response.raise_for_status()
+                await _raise_for_status(response)
                 return await response.read()
             try:
                 body = await response.json()
@@ -120,11 +148,11 @@ async def request(
             if response.status >= 400:
                 errors = body.get("errors", []) if isinstance(body, dict) else []
                 logger.error("API error %s: %s", response.status, errors)
-                error = KonectyAPIError(errors)
+                error = typed_konecty_error(errors) or KonectyAPIError(errors)
                 error.status = response.status
                 raise error
             if isinstance(body, dict) and body.get("success") is False:
                 errors = body.get("errors", [])
                 logger.error(errors)
-                raise KonectyAPIError(errors)
+                raise_for_konecty_errors(errors)
             return body

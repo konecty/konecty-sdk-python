@@ -85,6 +85,30 @@ lista), o SDK cai no tratamento por status, preservando o comportamento antigo.
 
 Equivalente TypeScript: `KonectySortLimitError` exportado de `@konecty/sdk/Client`.
 
+## Campo que o perfil não lê
+
+O campo que o perfil não lê não vem na resposta, sem erro, também em `lookup`, em parte de um campo (`contact.name`) e em
+`get_history`. O `lookup` segue a permissão no módulo apontado: leia com `.get()` todo campo do resultado além do `_id`.
+
+A recusa do filtro ou da ordenação por um campo desses traz o código `FIELD_NOT_READABLE`. O SDK levanta
+`KonectyFieldNotReadableError` (subclasse de `KonectyAPIError`, com `.code`) em `find`, `find_sync`, `lookup`,
+`count_documents`, `find_stream`, `count_stream`, `get_kpi`, `get_graph`, `get_pivot`, `export_list`, `execute_query_json` e
+`execute_query_sql`. Nenhum registro volta, e a mensagem nomeia os campos: tire-os do pedido. `run_pivot_job` levanta
+`PivotJobError`, com `code` `internal` e a mensagem do servidor.
+
+`find_stream`, `get_graph`, `export_list`, `execute_query_json` e `execute_query_sql` levantam também os outros erros com
+classe própria (`KonectySortLimitError`, os de `within_radius`), onde antes vinha `aiohttp.ClientResponseError`: quem captura
+só essa precisa capturar `KonectyAPIError` também. As demais falhas desses métodos seguem com `ClientResponseError`. Em KPI
+e gráfico, o erro do pedido responde 400, e não mais 500, nos servidores que têm este código: confira se quem repete em 5xx
+depende disso.
+
+Equivalente TypeScript: `KonectyFieldNotReadableError` exportado de `@konecty/sdk/Client`.
+
+## Chave que o módulo não tem, na criação
+
+Em servidor recente, `create` recusa a chave com ponto (`"agency._id"`): levanta `KonectyAPIError` com
+`error.args[0][0]["code"] == "VALIDATION_ERROR"`. Mande o objeto (`"agency": {"_id": ...}`).
+
 ## Filtro de busca por raio geográfico (`within_radius`)
 
 Filtra registros cujo campo `address` esteja dentro de um raio, em **metros**, a
