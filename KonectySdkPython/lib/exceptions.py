@@ -15,6 +15,12 @@ class KonectyAPIError(KonectyError):
     #: Status HTTP da resposta de erro, quando a exceção vem de ``lib/http.py``.
     status: Optional[int] = None
 
+    #: Mensagem do servidor, quando ``args[0]`` é a lista de ``errors`` (ver ``error_with_errors_list``).
+    _text: Optional[str] = None
+
+    def __str__(self) -> str:
+        return self._text if self._text is not None else super().__str__()
+
 
 class KonectyGoogleSessionError(KonectyAPIError):
     """
@@ -279,6 +285,26 @@ class KonectyAuditNotRecordedError(KonectyAPIError):
         self.code = AUDIT_NOT_RECORDED
 
 
+#: O filtro ou a ordenação usa um campo que o perfil não lê. Espelha ``FIELD_NOT_READABLE`` no
+#: SDK TypeScript — manter os dois em sincronia.
+FIELD_NOT_READABLE = "FIELD_NOT_READABLE"
+
+
+class KonectyFieldNotReadableError(KonectyAPIError):
+    """
+    Raised when the filter or the sort uses a field the profile cannot read. No record is
+    returned. The message names the fields: remove them from the request.
+
+    Mirrors KonectyFieldNotReadableError in the TypeScript SDK (``src/sdk/errors.ts``).
+    """
+
+    def __init__(self, message: Optional[str] = None) -> None:
+        super().__init__(
+            message or "The filter or the sort uses a field the profile cannot read"
+        )
+        self.code = FIELD_NOT_READABLE
+
+
 #: Códigos que o SDK promove a exceção própria. A tabela existe para que um
 #: código novo seja UMA linha em vez de mais um ``if`` no meio do fluxo — e para
 #: que a lista de códigos suportados seja legível de uma vez, ao lado da lista
@@ -293,6 +319,7 @@ _ERROR_BY_CODE = {
     WITHIN_RADIUS_CENTER_DEPTH_EXCEEDED: KonectyWithinRadiusCenterDepthError,
     WITHIN_RADIUS_TOO_MANY_CENTERS: KonectyWithinRadiusTooManyCentersError,
     DISTANCE_SORT_UNAVAILABLE: KonectyDistanceSortUnavailableError,
+    FIELD_NOT_READABLE: KonectyFieldNotReadableError,
 }
 
 
@@ -304,6 +331,35 @@ def raise_if_audit_not_recorded(body: object) -> None:
             raise KonectyAuditNotRecordedError(error.get("message"))
 
 
+def typed_konecty_error(errors: object) -> Optional[KonectyAPIError]:
+    """A exceção própria do primeiro erro com código da tabela, ou ``None``."""
+    for error in errors if isinstance(errors, list) else []:
+        if not isinstance(error, dict):
+            continue
+        code = error.get("code")
+        exception_class = _ERROR_BY_CODE.get(code) if isinstance(code, str) else None
+        if exception_class is not None:
+            # `message` ausente OU `None`: cai no default da própria exceção, como o SDK
+            # TS faz (`new Klass(message ?? undefined)` usa o default do construtor).
+            # `str(None)` produziria a string literal "None" na mensagem do chamador.
+            message = error.get("message")
+            return exception_class(message) if message else exception_class()
+    return None
+
+
+def error_with_errors_list(errors: object) -> KonectyAPIError:
+    """
+    O erro das rotas em que ``args[0]`` sempre foi a lista de ``errors``. A exceção própria também
+    a leva ali, para quem lê ``error.args[0][0]["code"]``; ``str(error)`` é a mensagem do servidor.
+    """
+    error = typed_konecty_error(errors)
+    if error is None:
+        return KonectyAPIError(errors)
+    error._text = str(error)
+    error.args = (errors,)
+    return error
+
+
 def raise_for_konecty_errors(errors: object) -> None:
     """
     Lança a exceção mais específica que a lista de ``errors`` da API permitir.
@@ -313,19 +369,7 @@ def raise_for_konecty_errors(errors: object) -> None:
     ``response.raise_for_status()`` disparava ANTES de o corpo ser lido, então
     nem a mensagem nem o código chegavam a quem chamou.
     """
-    items = errors if isinstance(errors, list) else []
-    for error in items:
-        if not isinstance(error, dict):
-            continue
-        exception_class = _ERROR_BY_CODE.get(error.get("code"))
-        if exception_class is not None:
-            # `message` ausente OU `None`: cai no default da própria exceção, como o SDK
-            # TS faz (`new Klass(message ?? undefined)` usa o default do construtor).
-            # `str(None)` produziria a string literal "None" na mensagem do chamador.
-            message = error.get("message")
-            raise exception_class(message) if message else exception_class()
-
-    raise KonectyAPIError(errors)
+    raise typed_konecty_error(errors) or KonectyAPIError(errors)
 
 
 #: Código da recusa do ``update`` com ``check_updated_at``: o registro mudou depois
