@@ -342,6 +342,23 @@ async def test_422_sobe_como_migracao_falhou_sem_dizer_que_nada_foi_gravado(
 
 
 @pytest.mark.asyncio
+async def test_5xx_esgotado_na_aplicacao_com_modulo_diz_como_conferir(konecty: KonectyComModulo, v1: Path) -> None:
+    """O Konecty grava as metas antes das migrações: uma migração longa estoura o gateway com as metas gravadas."""
+    konecty.gateway_estoura = True
+    relogio = Relogio()
+
+    with pytest.raises(LoteRecusadoError) as erro:
+        await aplicar(v1, client(konecty), tenant_env="dev", dormir=relogio)
+
+    assert str(erro.value) == (
+        "aplicação do lote: HTTP 504 depois de 4 tentativas; não dá para saber se o lote foi gravado: "
+        "confira as metas com `metas deriva` e o módulo em `GET /api/modules`"
+    )
+    assert relogio.esperas == [5.0, 15.0, 45.0]
+    assert sorted(konecty.metas) == todos_os_ids(v1)
+
+
+@pytest.mark.asyncio
 async def test_cli_422_sai_com_codigo_3(konecty: KonectyComModulo, v1: Path) -> None:
     konecty.falhar_em = "0001-indice"
     resultado = await cli_aplicar(konecty, v1)

@@ -266,10 +266,22 @@ async def test_5xx_tenta_de_novo_com_5_15_e_45_segundos(konecty: KonectyFalso, a
 async def test_retry_esgotado_falha_sem_gravar(konecty: KonectyFalso, artefato: Path) -> None:
     konecty.falhas = [500, 500, 500, 500]
     relogio = Relogio()
-    with pytest.raises(LoteRecusadoError, match="4 tentativas"):
+    with pytest.raises(LoteRecusadoError, match="dryRun do lote: HTTP 500 depois de 4 tentativas; nada foi gravado"):
         await aplicar(artefato, client(konecty), tenant_env="dev", dormir=relogio)
     assert relogio.esperas == [5.0, 15.0, 45.0]
     assert len(konecty.simulacoes) == 4 and konecty.escritas == []
+
+
+@pytest.mark.asyncio
+async def test_retry_esgotado_na_aplicacao_nao_diz_que_nada_foi_gravado(konecty: KonectyFalso, artefato: Path) -> None:
+    konecty.gateway_estoura = True
+    with pytest.raises(LoteRecusadoError) as erro:
+        await aplicar(artefato, client(konecty), tenant_env="dev", dormir=Relogio())
+    assert str(erro.value) == (
+        "aplicação do lote: HTTP 504 depois de 4 tentativas; não dá para saber se o lote foi gravado: "
+        "confira as metas com `metas deriva`"
+    )
+    assert len(konecty.escritas) == 4 and len(konecty.metas) == len(itens(artefato))
 
 
 @pytest.mark.asyncio
