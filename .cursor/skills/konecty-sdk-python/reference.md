@@ -73,7 +73,7 @@ From **KonectySdkPython.lib.types** only: KonectyUpdateId (for update/delete ids
 | get_next_on_queue              | yes   | queue_id, active?, queue_status?, exclude?                    | dict (user = QueueUser)              |
 | apply_meta_bulk                | yes   | items, delete_removed?, dry_run?, hook_mode?, namespace_patch?, module? | dict (raises KonectyMetaBulkError)  |
 | list_modules                   | yes   | —                                                             | List[ModuleRecord] (raises KonectyMetaBulkError) |
-| create_service_account         | yes   | name, username, access_map?, capabilities?                    | dict                                 |
+| create_service_account         | yes   | name, username, access_map?, capabilities?, group?            | dict                                 |
 | execute_query_json             | yes   | body, include_total?, include_meta?                           | QueryResult (.stream, .total, .meta) |
 | execute_query_sql              | yes   | sql, include_total?, include_meta?                            | QueryResult                          |
 | list_saved_queries             | yes   |                                                               | dict                                 |
@@ -97,7 +97,7 @@ From **KonectySdkPython.lib.types** only: KonectyUpdateId (for update/delete ids
 | google_login_url               | no    | client_id, redirect_uri?, state?                              | str (no request is made)             |
 | exchange_google_code           | yes   | code, geolocation?, resolution?, source?, fingerprint?        | dict (authId, user); adopts authId   |
 | impersonate                    | yes   | user_id? XOR code?                                            | dict (authId, expiresAt, user); not adopted |
-| get_login_options              | yes   |                                                               | dict (…, googleEnabled)              |
+| get_login_options              | yes   |                                                               | dict (…, googleEnabled, authCookieSuffix, authCookieHttpOnly) |
 | info                           | yes   |                                                               | dict (logged, user incl. redirectURL)|
 
 ## Project documentation

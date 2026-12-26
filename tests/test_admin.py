@@ -33,7 +33,7 @@ during the parallel implementation.
 import pytest
 
 from KonectySdkPython.lib.client import KonectyClient
-from KonectySdkPython.lib.exceptions import KonectyAPIError
+from KonectySdkPython.lib.exceptions import KonectyAPIError, KonectyConflictError
 
 FAKE_AUTH_ID = "fake-admin-auth-id-not-a-real-token"
 
@@ -272,6 +272,69 @@ async def test_list_service_accounts_returns_accounts_with_pats(stub_server) -> 
     request = stub_server.requests[0]
     assert request["method"] == "GET"
     assert request["path"] == "/api/admin/service-accounts"
+
+
+@pytest.mark.asyncio
+async def test_create_service_account_sends_group_and_named_profile(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminServiceAccounts.test.ts (describe('group and named access profile', ...))."""
+    data = {
+        "_id": "sa-1",
+        "username": "comercial",
+        "role": {"_id": "r", "name": "r"},
+        "group": {"_id": "g1", "name": "Comercial"},
+        "access": {"defaults": False, "Contact": "EquipeIsolada"},
+    }
+    stub_server.route(
+        "POST", "/api/admin/service-accounts", {"success": True, "data": data}, status=201
+    )
+
+    result = await _client(stub_server).create_service_account(
+        "Comercial",
+        "comercial",
+        {"Contact": {"profile": "EquipeIsolada"}},
+        group={"_id": "g1"},
+    )
+
+    assert stub_server.requests[0]["json"] == {
+        "name": "Comercial",
+        "username": "comercial",
+        "accessMap": {"Contact": {"profile": "EquipeIsolada"}},
+        "group": {"_id": "g1"},
+    }
+    assert result["data"] == data
+
+
+@pytest.mark.asyncio
+async def test_create_service_account_omits_group_when_not_given(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminServiceAccounts.test.ts ('Should leave group out when not given')."""
+    stub_server.route(
+        "POST",
+        "/api/admin/service-accounts",
+        {"success": True, "data": {"_id": "sa-1"}},
+        status=201,
+    )
+
+    await _client(stub_server).create_service_account("X", "x")
+
+    assert "group" not in stub_server.requests[0]["json"]
+
+
+@pytest.mark.asyncio
+async def test_update_service_account_access_sends_named_profile(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminServiceAccounts.test.ts ('Should send { profile } on access update')."""
+    stub_server.route(
+        "PUT",
+        "/api/admin/service-accounts/sa-1/access",
+        {"success": True, "data": {"_id": "sa-1", "access": {"defaults": False, "Contact": "EquipeIsolada"}}},
+    )
+
+    await _client(stub_server).update_service_account_access(
+        "sa-1", {"Contact": {"profile": "EquipeIsolada"}}
+    )
+
+    assert stub_server.requests[0]["json"] == {
+        "accessMap": {"Contact": {"profile": "EquipeIsolada"}}
+    }
 
 
 @pytest.mark.asyncio
@@ -699,6 +762,50 @@ async def test_upsert_meta_omits_preserved_hooks_on_an_older_deployment(stub_ser
     # Ausente significa "este servidor não informa", não "nada foi preservado" — mesmo contrato
     # que o `undefined` do TS.
     assert "preservedHooks" not in result["data"]
+
+
+@pytest.mark.asyncio
+async def test_upsert_meta_sends_the_version_read(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should send the version that readMeta returned...'."""
+    stub_server.route("GET", "/api/admin/meta/Contact", {"success": True, "data": {"_id": "Contact", "type": "document"}, "version": 7})
+    stub_server.route("PUT", "/api/admin/meta/Contact/document", {"success": True, "data": {"version": 8}})
+    client = _client(stub_server)
+
+    read = await client.read_meta("Contact")
+    await client.upsert_meta("Contact", "document", {}, expected_version=read["version"])
+    await client.upsert_meta("Contact", "document", {}, expected_version=0)
+    await client.upsert_meta("Contact", "document", {})
+
+    # Os mesmos bytes do SDK TypeScript.
+    assert [request["raw_path"] for request in stub_server.requests if request["method"] == "PUT"] == [
+        "/api/admin/meta/Contact/document?expectedVersion=7",
+        "/api/admin/meta/Contact/document?expectedVersion=0",
+        "/api/admin/meta/Contact/document",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_upsert_meta_surfaces_the_version_conflict(stub_server) -> None:
+    """Equivalent TS test: src/__test__/api/adminMeta.test.ts — 'Should surface the 409 CONFLICT with the recordId'."""
+    errors = [{"message": "Meta Contact was changed after version 7", "code": "CONFLICT", "recordId": "Contact"}]
+    stub_server.route("PUT", "/api/admin/meta/Contact/document", {"success": False, "errors": errors}, status=409)
+
+    with pytest.raises(KonectyConflictError) as exc:
+        await _client(stub_server).upsert_meta("Contact", "document", {}, expected_version=7)
+
+    assert exc.value.args[0] == errors
+    assert (exc.value.code, exc.value.record_ids) == ("CONFLICT", ["Contact"])
+
+
+@pytest.mark.asyncio
+async def test_upsert_meta_keeps_an_error_body_that_is_not_a_list(stub_server) -> None:
+    """Um proxy no caminho pode responder `errors` em texto: segue `KonectyAPIError`, com o que veio."""
+    stub_server.route("PUT", "/api/admin/meta/Contact/document", {"errors": "Bad gateway"}, status=502)
+
+    with pytest.raises(KonectyAPIError) as exc:
+        await _client(stub_server).upsert_meta("Contact", "document", {}, expected_version=7)
+
+    assert exc.value.args == ("Bad gateway",)
 
 
 @pytest.mark.asyncio
