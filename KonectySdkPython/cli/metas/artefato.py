@@ -6,10 +6,12 @@ manifesto.json   # {cliente, versaoCliente, base, konectyMin, ambiente, deltaByt
                  #  sha256Total}
 itens.json       # MetaObject[] completos, hooks embutidos, placeholders resolvidos, ordenados por _id
 namespace.json   # patch do Namespace do ambiente (sem metadataVersion: quem aplica acrescenta)
+module.json      # opcional: o campo `module` do apply ({name, version, migrations}); manifesto.modulo
 ```
 
 `sha256Total` é o sha256 dos bytes de `itens.json`, seguidos dos de `namespace.json`, de `\n` e do
-`ambiente` do manifesto. O sha256 de
+`ambiente` do manifesto e, só quando há módulo, de `\n` e dos bytes de `module.json`: artefato sem
+módulo mantém o hash de antes. O sha256 de
 cada documento é o do JSON canônico do item (chaves ordenadas, sem espaços, UTF-8).
 """
 
@@ -22,13 +24,14 @@ import json
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from .erros import MetasInvalidasError
 
 ITENS = "itens.json"
 NAMESPACE = "namespace.json"
 MANIFESTO = "manifesto.json"
+MODULO = "module.json"
 #: `bodyLimit` do `POST /api/document` (`BULK_BODY_LIMIT` no Konecty). Emenda E5.
 LIMITE_BYTES = 16 * 1024 * 1024
 
@@ -55,9 +58,15 @@ def serializar_manifesto(manifesto: Dict[str, Any]) -> bytes:
     return (json.dumps(manifesto, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
 
 
-def sha256_total(itens_bytes: bytes, namespace_bytes: bytes, ambiente: str) -> str:
-    """O ambiente entra no hash: trocar só o `ambiente` do manifesto não pode levar um artefato de dev a prod."""
-    return hashlib.sha256(itens_bytes + namespace_bytes + b"\n" + ambiente.encode("utf-8")).hexdigest()
+def sha256_total(itens_bytes: bytes, namespace_bytes: bytes, ambiente: str, modulo_bytes: Optional[bytes] = None) -> str:
+    """O ambiente entra no hash: trocar só o `ambiente` do manifesto não pode levar um artefato de dev a prod.
+
+    O módulo também entra, para uma migração não mudar depois do `montar`; sem módulo, o hash é o de antes.
+    """
+    conteudo = itens_bytes + namespace_bytes + b"\n" + ambiente.encode("utf-8")
+    if modulo_bytes is not None:
+        conteudo += b"\n" + modulo_bytes
+    return hashlib.sha256(conteudo).hexdigest()
 
 
 @dataclass
@@ -67,6 +76,8 @@ class Artefato:
     namespace: Dict[str, Any]
     itens_bytes: bytes
     namespace_bytes: bytes
+    modulo: Optional[Dict[str, Any]] = None
+    modulo_bytes: Optional[bytes] = None
 
     @property
     def por_id(self) -> Dict[str, Dict[str, Any]]:
@@ -76,7 +87,8 @@ class Artefato:
         ambiente = self.manifesto.get("ambiente")
         if not isinstance(ambiente, str):
             return False
-        return sha256_total(self.itens_bytes, self.namespace_bytes, ambiente) == self.manifesto.get("sha256Total")
+        calculado = sha256_total(self.itens_bytes, self.namespace_bytes, ambiente, self.modulo_bytes)
+        return calculado == self.manifesto.get("sha256Total")
 
 
 def ler_artefato(pasta: Path) -> Artefato:
@@ -95,7 +107,16 @@ def ler_artefato(pasta: Path) -> Artefato:
         raise MetasInvalidasError(f"artefato com JSON inválido em {pasta}: {exc.msg}") from None
     if not isinstance(itens, list) or not isinstance(namespace, dict) or not isinstance(manifesto, dict):
         raise MetasInvalidasError(f"artefato com formato inesperado em {pasta}")
-    return Artefato(manifesto, itens, namespace, arquivos[ITENS], arquivos[NAMESPACE])
+    modulo_bytes = (pasta / MODULO).read_bytes() if (pasta / MODULO).is_file() else None
+    modulo = None
+    if modulo_bytes is not None:
+        try:
+            modulo = json.loads(modulo_bytes)
+        except json.JSONDecodeError as exc:
+            raise MetasInvalidasError(f"artefato com JSON inválido em {pasta / MODULO}: {exc.msg}") from None
+        if not isinstance(modulo, dict):
+            raise MetasInvalidasError(f"artefato com formato inesperado em {pasta / MODULO}")
+    return Artefato(manifesto, itens, namespace, arquivos[ITENS], arquivos[NAMESPACE], modulo, modulo_bytes)
 
 
 def escrever_tar(destino: Path, arquivos: Dict[str, bytes]) -> None:

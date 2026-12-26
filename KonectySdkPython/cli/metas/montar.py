@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Set
 from . import artefato as art
 from .arvore import HOOK_FIELDS, NAMESPACE_ARQUIVO, PLACEHOLDER_RE, Arvore, ler_arvore
 from .erros import MetasInvalidasError
+from .modulo import ler_modulo, resumo_modulo, serializar_modulo
 from .patch import aplicar_patch
 from .repositorio import ConfigCliente, ler_config, ler_env
 
@@ -51,6 +52,7 @@ class Montagem:
     delta_bytes: int
     base_bytes_comuns: int
     removidos_ausentes: List[str] = field(default_factory=list)
+    modulo: Optional[Dict[str, Any]] = None
 
     @property
     def delta_pct(self) -> float:
@@ -140,6 +142,7 @@ def montar_metas(
     """Monta em memória. Falha com `MetasInvalidasError` nomeando o arquivo ou o token."""
     repo = Path(repo)
     config = ler_config(repo)
+    pacote = ler_modulo(repo)
     base = ler_arvore(base_raiz, placeholders="manter")
     modulos_base = _modulos(base)
 
@@ -274,6 +277,7 @@ def montar_metas(
         delta_bytes=delta_bytes,
         base_bytes_comuns=base_bytes_comuns,
         removidos_ausentes=removidos_ausentes,
+        modulo=pacote,
     )
 
 
@@ -380,11 +384,12 @@ def escrever_arvore(montagem: Montagem, destino: Path) -> None:
 
 
 def gerar_arquivos(montagem: Montagem, limite_bytes: int = art.LIMITE_BYTES) -> Dict[str, bytes]:
-    """Os três arquivos do artefato. Falha acima de `limite_bytes` com o tamanho no erro."""
+    """Os arquivos do artefato (mais `module.json` quando há módulo). Falha acima de `limite_bytes`."""
     ordenados = [montagem.itens[meta_id] for meta_id in sorted(montagem.itens)]
     itens_bytes = art.serializar_itens(ordenados)
     namespace_bytes = art.serializar_namespace(montagem.namespace)
-    tamanho = len(itens_bytes) + len(namespace_bytes)
+    modulo_bytes = serializar_modulo(montagem.modulo) if montagem.modulo is not None else None
+    tamanho = len(itens_bytes) + len(namespace_bytes) + len(modulo_bytes or b"")
     if tamanho > limite_bytes:
         raise MetasInvalidasError(
             f"artefato com {tamanho} bytes passa do limite de {limite_bytes} bytes "
@@ -403,13 +408,14 @@ def gerar_arquivos(montagem: Montagem, limite_bytes: int = art.LIMITE_BYTES) -> 
         "removidos": sorted(config.removidos),
         "documentos": {meta_id: art.sha256_documento(montagem.itens[meta_id]) for meta_id in sorted(montagem.itens)},
         "origens": {meta_id: montagem.origens[meta_id] for meta_id in sorted(montagem.origens)},
-        "sha256Total": art.sha256_total(itens_bytes, namespace_bytes, montagem.ambiente),
+        "sha256Total": art.sha256_total(itens_bytes, namespace_bytes, montagem.ambiente, modulo_bytes),
     }
-    return {
-        art.ITENS: itens_bytes,
-        art.NAMESPACE: namespace_bytes,
-        art.MANIFESTO: art.serializar_manifesto(manifesto),
-    }
+    arquivos = {art.ITENS: itens_bytes, art.NAMESPACE: namespace_bytes}
+    if montagem.modulo is not None and modulo_bytes is not None:
+        manifesto["modulo"] = resumo_modulo(montagem.modulo)
+        arquivos[art.MODULO] = modulo_bytes
+    arquivos[art.MANIFESTO] = art.serializar_manifesto(manifesto)
+    return arquivos
 
 
 def montar(
@@ -441,6 +447,9 @@ def montar(
     saida.mkdir(parents=True, exist_ok=True)
     for nome, conteudo in arquivos.items():
         (saida / nome).write_bytes(conteudo)
+    if art.MODULO not in arquivos:
+        # Um `module.json` de uma montagem anterior não pode sobrar: ele não está no sha256.
+        (saida / art.MODULO).unlink(missing_ok=True)
     if tar:
         nome_tar = f"{montagem.config.cliente}-{montagem.versao}-{ambiente}.tar.gz"
         art.escrever_tar(saida / nome_tar, arquivos)

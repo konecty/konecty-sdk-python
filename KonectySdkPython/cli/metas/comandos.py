@@ -16,7 +16,7 @@ from ...lib.client import KonectyClient
 from .aplicar import aplicar
 from .deriva import deriva
 from .diff import diff
-from .erros import AplicacaoRecusadaError, LoteRecusadoError, MetasInvalidasError
+from .erros import AplicacaoRecusadaError, LoteRecusadoError, MetasInvalidasError, MigracaoFalhouError
 from .gerar_delta import gerar_delta
 from .linter import linter
 from .montar import BASE_REPO_PADRAO, montar, obter_base
@@ -68,9 +68,16 @@ def montar_command(
         f"artefato {manifesto['cliente']} {manifesto['versaoCliente']} ({ambiente}) em {saida}: "
         f"{len(manifesto['documentos'])} documentos, delta {manifesto['deltaBytes']} bytes "
         f"({manifesto['deltaPct']}%), sha256 {manifesto['sha256Total']}"
+        + _resumo_do_modulo(manifesto.get("modulo"))
     )
     if arvore is not None:
         click.echo(f"árvore montada em {arvore}")
+
+
+def _resumo_do_modulo(modulo: Optional[dict]) -> str:
+    if not modulo:
+        return ""
+    return f", módulo {modulo['name']} {modulo['version']} ({len(modulo['migracoes'])} migrações)"
 
 
 @metas_group.command(name="gerar-delta")
@@ -153,8 +160,10 @@ def _configurar_log() -> None:
 def aplicar_command(pasta: Path, url: Optional[str]) -> None:
     """Aplica o artefato de PASTA no tenant (token em KONECTY_TOKEN, ambiente em TENANT_ENV).
 
-    Sai com 2 quando o sha256 ou o ambiente não conferem (nada é enviado) e com 1 quando o
-    Konecty recusa o lote ou não responde depois das tentativas.
+    Sai com 2 quando o sha256 ou o ambiente não conferem (nada é enviado), com 1 quando o
+    Konecty recusa o lote ou não responde depois das tentativas e com 3 quando uma
+    migração do módulo ou um índice de busca falhou (a mensagem diz se as metas entraram, e a próxima
+    aplicação retoma do que falhou).
     """
     _configurar_log()
     client = _client_do_ambiente(url)
@@ -165,12 +174,18 @@ def aplicar_command(pasta: Path, url: Optional[str]) -> None:
     except AplicacaoRecusadaError as erro:
         click.echo(f"Erro: {erro}", err=True)
         raise SystemExit(2) from None
+    except MigracaoFalhouError as erro:
+        click.echo(f"Erro: {erro}", err=True)
+        raise SystemExit(3) from None
     except (LoteRecusadoError, MetasInvalidasError) as erro:
         raise click.ClickException(str(erro)) from None
-    click.echo(
+    linha = (
         f"aplicados={resultado.aplicados} criados={len(resultado.criados)} "
         f"alterados={len(resultado.atualizados)} metadataVersion={'gravado' if resultado.versao_gravada else 'inalterado'}"
     )
+    if resultado.modulo is not None:
+        linha += f" módulo={resultado.modulo} migrações={','.join(resultado.migracoes) or 'nenhuma'}"
+    click.echo(linha)
 
 
 @metas_group.command(name="deriva")
