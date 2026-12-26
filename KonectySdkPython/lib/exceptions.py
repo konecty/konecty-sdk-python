@@ -62,8 +62,7 @@ class KonectyCredentialError(KonectyAPIError):
     ``status`` is the HTTP status, ``0`` when there was no answer.
 
     The TypeScript SDK returns ``{ success: false, status, errors }`` instead of throwing
-    (same convention as its PAT methods). An answer without a code or without a readable body
-    gives ``failed`` in both; a code outside the list is ``failed`` here and comes as sent there.
+    (same convention as its PAT methods); the ``code`` is the same for the same response.
     Subclasses KonectyAPIError so existing ``except KonectyAPIError`` keeps working.
     """
 

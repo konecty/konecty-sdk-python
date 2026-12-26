@@ -175,6 +175,7 @@ async def test_errors_come_back_with_the_server_code(stub_server) -> None:
 
 @pytest.mark.asyncio
 async def test_unknown_error_code_becomes_failed(stub_server) -> None:
+    """Equivalent TS test: it('turns a code outside CREDENTIAL_ERROR_CODES into failed')."""
     stub_server.route(
         "DELETE",
         SLOT,
@@ -185,7 +186,7 @@ async def test_unknown_error_code_becomes_failed(stub_server) -> None:
     with pytest.raises(KonectyCredentialError, match="boom") as raised:
         await _client(stub_server).remove_credential("DemoConta", "conta 1", "github")
 
-    assert raised.value.code == "failed"
+    assert (raised.value.code, raised.value.status) == ("failed", 500)
 
 
 @pytest.mark.asyncio
@@ -321,7 +322,7 @@ async def test_no_answer_becomes_failed_with_status_zero() -> None:
 
 @pytest.mark.asyncio
 async def test_audit_not_recorded_keeps_its_own_error(stub_server) -> None:
-    """The refusal of the audit (503) is not a credential failure: it keeps the exception that says to repeat."""
+    """Equivalent TS test: it('keeps AUDIT_NOT_RECORDED, which says the same request can be repeated')."""
     stub_server.route(
         "PUT",
         SLOT,
