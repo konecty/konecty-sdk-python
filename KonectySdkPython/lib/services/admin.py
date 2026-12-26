@@ -266,7 +266,9 @@ class AdminService(BaseService):
         (`document`, `composite`, `namespace`).
 
         Returns `data`: {matchedCount, modifiedCount, upsertedCount, versioned, version,
-        preservedHooks}. Escrita idêntica ao estado atual não cria versão (`versioned: False`).
+        preservedHooks, searchIndexes?}. Escrita idêntica ao estado atual não cria versão (`versioned: False`).
+        `searchIndexes` (task 6481) lista as ações sobre os índices de busca do meta `document`
+        (`SearchIndexAction`); sem mongot a escrita volta `422` com `errors[0].code == "search-index"`.
         Num deployment com `METADATA_DIR` responde `409` com `META_ADMIN_CONFIG_READ_ONLY_CODE`.
 
         `preservedHooks` lista os campos de hook (`scriptBeforeValidation`, `validationScript`,
@@ -298,7 +300,7 @@ class AdminService(BaseService):
         """
         DELETE /api/admin/meta/:document/:type — remove e versiona a remoção.
 
-        Returns `data`: {deletedCount, version}. O documento `Namespace` não é deletável.
+        Returns `data`: {deletedCount, version, searchIndexes?}. O documento `Namespace` não é deletável.
         """
         return await self._delete(f"{ADMIN_META_PATH}/{_segment(document)}/{_segment(type)}")
 
@@ -330,7 +332,7 @@ class AdminService(BaseService):
         """
         POST /api/admin/meta/:metaId/rollback — restaura o conteúdo de uma versão anterior.
 
-        Returns `data`: {version, restoredFrom}. Forward-only: restaurar a v2 **cria** a v5 e nunca
+        Returns `data`: {version, restoredFrom, searchIndexes?}. Forward-only: restaurar a v2 **cria** a v5 e nunca
         reescreve nem apaga versão anterior.
         """
         return await self._post(f"{ADMIN_META_PATH}/{_segment(meta_id)}/rollback", json={"version": version})
@@ -362,6 +364,15 @@ class AdminService(BaseService):
         o lote como módulo e roda as migrações pendentes depois dos metadados. A resposta ganha
         ``module``: ``{name, version, previousVersion, migrations: [{id, direction}]}`` numa aplicação
         real, ou ``{name, version, pending: [ids], undo: [ids]}`` com ``dry_run=True``.
+
+        Índices de busca (``searchIndexes`` do meta ``document``, task 6481): a resposta ganha
+        ``searchIndexes: [{document, name, action}]`` (:class:`SearchIndexAction`; ``action`` é ``created``,
+        ``updated``, ``dropped`` ou ``unchanged``), inclusive com ``dry_run=True`` (aí é o plano) e com
+        ``module``. Sem mongot o servidor responde 422 ``{"error": "<Documento> declara índices de busca e
+        este Mongo não tem mongot"}``, antes de gravar; índice que falha depois das metas dá 422
+        ``metas aplicadas; índice <Doc>.<nome> …``, e com ``module`` as migrações não rodam.
+        O 422 pode trazer ``searchIndexes`` com as ações feitas antes da falha, mas o SDK o reduz a
+        ``errors``, como já faz com o ``module`` do 422 de migração.
 
         Operação declarativa sobre o documento ``User`` é recusada com 400 ("module.migrations.N.up...: document User is not allowed in a migration").
 

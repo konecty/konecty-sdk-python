@@ -90,17 +90,54 @@ class ModuleMigrationRecord(TypedDict):
     down: NotRequired[Any]
 
 
+class MetaSearchIndex(TypedDict):
+    """Item de ``searchIndexes`` do meta ``document`` (índice de busca do mongot; task 6481 do Hub).
+
+    ``name`` casa ``^[A-Za-z0-9_-]+$`` e é único no documento.
+    """
+
+    name: str
+    type: Literal["search", "vectorSearch"]
+    definition: Dict[str, Any]
+
+
+class SearchIndexAction(TypedDict):
+    """O que o lote (ou a rota admin de meta) fez, ou faria no ``dry_run``, com um índice de busca.
+
+    Vem em ``searchIndexes`` da resposta de ``apply_meta_bulk`` e em ``data["searchIndexes"]`` de
+    ``upsert_meta``/``delete_meta``/``rollback_meta``. Ausente num servidor anterior à 6481.
+    """
+
+    document: str
+    name: str
+    action: Literal["created", "updated", "dropped", "unchanged"]
+
+
+class ModuleSearchIndex(TypedDict):
+    """Índice de busca de um módulo, com o estado no mongot."""
+
+    document: str
+    name: str
+    #: ``'search'`` ou ``'vectorSearch'``.
+    type: str
+    #: Estado do mongot (``BUILDING``, ``READY``, ...), ``DOES_NOT_EXIST`` ou ``indisponível``.
+    status: str
+    queryable: bool
+
+
 class ModuleRecord(TypedDict):
     """Item do array devolvido por ``GET /api/modules`` (``core`` também aparece, com ``hash`` None)."""
 
     name: str
     version: Optional[str]
     #: ``'ok'``, ``'em andamento em <id>'``, ``'interrompido em <id>'`` (o pod que aplicava morreu),
-    #: ``'falhou em <id>'`` ou ``'falhou nas metas'``.
+    #: ``'falhou em <id>'``, ``'falhou nas metas'`` ou ``'falhou no índice <Doc>.<nome>'``.
     status: str
     #: Texto genérico montado do ``status``; o detalhe fica só no log do servidor.
     error: NotRequired[str]
     metas: List[str]
     hooks: Dict[str, List[str]]
     migrations: List[ModuleMigrationRecord]
+    #: Ausente num servidor anterior à 6481.
+    searchIndexes: NotRequired[List[ModuleSearchIndex]]
     updatedAt: str

@@ -10,6 +10,7 @@ Os casos de módulo e migração (``module-*``, ``list-modules-*``) seguem a mes
 equivalente em ``src/__test__/api/adminMetaBulk.test.ts`` do ``konecty/konecty-sdk``.
 """
 
+import json
 import socket
 from typing import Any, Dict, List, get_type_hints
 
@@ -327,6 +328,42 @@ async def test_422_migration_failed(stub_server) -> None:
 
 
 @pytest.mark.asyncio
+async def test_apply_keeps_search_indexes_actions(stub_server) -> None:
+    """CASE search-indexes-apply: as ações sobre os índices de busca voltam intactas.
+
+    Equivalente no TS: src/__test__/api/adminMetaBulk.test.ts (konecty-sdk), mesma entrada e mesma saída.
+    """
+    route_body = json.loads(
+        '{"applied":1,"created":0,"updated":1,"deleted":0,"warnings":[],"preservedHooks":{},"module":{"name":"a4b-demo","version":"0.3.0","previousVersion":"0.2.0","migrations":[]},"searchIndexes":[{"document":"DemoChunk","name":"demo_vetor","action":"dropped"},{"document":"DemoChunk","name":"demo_palavra","action":"updated"}]}'
+    )
+    stub_server.route("POST", "/api/document", route_body)
+
+    result = await _client(stub_server).apply_meta_bulk([ITEM])
+
+    assert result == route_body
+    assert result["searchIndexes"] == [
+        {"document": "DemoChunk", "name": "demo_vetor", "action": "dropped"},
+        {"document": "DemoChunk", "name": "demo_palavra", "action": "updated"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_422_without_mongot_keeps_the_message(stub_server) -> None:
+    """CASE search-indexes-422: sem mongot, status 422 e a mensagem.
+
+    Equivalente no TS: src/__test__/api/adminMetaBulk.test.ts (konecty-sdk), mesma entrada e mesma saída.
+    """
+    message = "DemoChunk declara índices de busca e este Mongo não tem mongot"
+    stub_server.route("POST", "/api/document", {"error": message}, status=422)
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).apply_meta_bulk([ITEM])
+
+    assert caught.value.status == 422
+    assert caught.value.errors == [{"message": message}]
+
+
+@pytest.mark.asyncio
 async def test_422_down_failed(stub_server) -> None:
     """CASE module-422-down: falhou um `down` da volta; a mensagem diz que as metas não entraram."""
     message = "metas não aplicadas; migração 0002-nivel falhou; detalhe no log do servidor"
@@ -415,6 +452,25 @@ async def test_list_modules_success(stub_server) -> None:
     assert request["method"] == "GET"
     assert request["path"] == "/api/modules"
     assert request["authorization"] == FAKE_AUTH_ID
+
+
+@pytest.mark.asyncio
+async def test_list_modules_keeps_search_indexes(stub_server) -> None:
+    """CASE search-indexes-modules: cada módulo mantém `searchIndexes` com o status do mongot.
+
+    Equivalente no TS: src/__test__/api/adminMetaBulk.test.ts (konecty-sdk), mesma entrada e mesma saída.
+    """
+    modules = json.loads(
+        '[{"name":"a4b-demo","version":"0.3.0","status":"ok","metas":["DemoChunk"],"hooks":{},"migrations":[],"searchIndexes":[{"document":"DemoChunk","name":"demo_palavra","type":"search","status":"READY","queryable":true}]}]'
+    )
+    stub_server.route("GET", "/api/modules", modules)
+
+    result = await _client(stub_server).list_modules()
+
+    assert result == modules
+    assert result[0]["searchIndexes"] == [
+        {"document": "DemoChunk", "name": "demo_palavra", "type": "search", "status": "READY", "queryable": True}
+    ]
 
 
 @pytest.mark.asyncio
