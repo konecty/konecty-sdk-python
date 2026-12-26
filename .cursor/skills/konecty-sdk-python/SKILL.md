@@ -50,7 +50,7 @@ From `KonectySdkPython.lib` the same symbols are available; from `KonectySdkPyth
 - **Update one:** `update_one(module, id, updatedAt: datetime, data: KonectyDict)`. The last write wins, even with an old \_updatedAt; `check_updated_at=True` refuses it with `KonectyConflictError`.
 - **Update many:** `update(module, ids: list[KonectyUpdateId], data: KonectyDict) -> list[KonectyDict]`. Each id is dict with \_id and \_updatedAt (use `KonectyUpdateId.from_dict`).
 - **Authorship override (update only):** send `_updatedBy={"_id": user_id}` in `data` to credit the write (and its history) to another user — the backend honours it for admin callers and ignores it otherwise. The SDK strips the other system fields (\_id, code, \_updatedAt, \_createdAt, \_createdBy) from update payloads, and strips `_updatedBy` too on create.
-- **Delete:** `delete_one(module, id, updatedAt: datetime)`.
+- **Delete:** `delete_one(module, id, updatedAt: datetime)`. A refusal raises `KonectyAPIError`, never `None`.
 - **Document/schema:** `get_document(document_id)`, `get_schema(document_id)` — return metadata for a document type.
 - **Settings:** `get_setting(key)`, `get_settings(keys)` async; `get_setting_sync(key)`, `get_settings_sync(keys)` sync. They query the Setting module.
 - **Count:** `count_documents(module, filter_params: KonectyFilter) -> int`.
@@ -120,6 +120,7 @@ The client uses the Konecty REST endpoints documented in `docs/api.md`, includin
 
 - **Authorization:** Send the token as-is in the Authorization header; the SDK does not add "Bearer". Configure the same token Konecty expects (e.g. from login or API key).
 - **Update/delete:** Always pass the current `_updatedAt` of the record; Konecty compares it on delete, and on update only with `check_updated_at=True`. After a find, use the same record’s \_updatedAt for update_one or delete_one.
+- **Refused writes:** `KonectyAPIError` carries the server items in `args[0]`; branch on the item `code` (`insufficient_scope`, `session_required`, `oauth_not_supported`, `MALFORMED_REQUEST`). A coded upload refusal is `KonectyUploadRefusedError`, also an `aiohttp.ClientResponseError`.
 - **Module name:** The `module` parameter is the Konecty document name (e.g. Contact, User, Setting), not a URL path. Get document names from the app or from get_document/get_schema.
 - **within_radius / distance sort refusals:** the server answers HTTP 400 with a code, raised as `KonectyWithinRadiusValueError` (`WITHIN_RADIUS_INVALID_VALUE`), `KonectyWithinRadiusCenterError` (`WITHIN_RADIUS_CENTER_UNRESOLVED`) and its subclass `KonectyWithinRadiusCenterDepthError` (`WITHIN_RADIUS_CENTER_DEPTH_EXCEEDED`), `KonectyWithinRadiusTooManyCentersError` (`WITHIN_RADIUS_TOO_MANY_CENTERS`), `KonectyDistanceSortUnavailableError` (`DISTANCE_SORT_UNAVAILABLE`) — all in `KonectySdkPython.lib.exceptions`, subclasses of `KonectyAPIError`, with `.code`. The SDK does not validate ranges or caps; the server does.
 - **Filter serialization:** Datetimes in filters must be serializable to Konecty format; the client uses a json_serial that emits `$date` for datetime. Use KonectyFilter/KonectyFindParams so the SDK serializes correctly.

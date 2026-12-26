@@ -569,9 +569,9 @@ class KonectyClient:
         """
         Create a Personal Access Token for the caller (POST /rest/auth/pat).
 
-        Requires a session/OAuth authentication (a PAT cannot mint another PAT). The
-        plaintext token is only ever returned here — save it now, it is not recoverable
-        afterwards. `expires_at` is an ISO date string; omit for a PAT that never expires.
+        Requires a first-party session: a PAT cannot mint another PAT, and an OAuth token
+        gets ``session_required``. The plaintext token is only ever returned here — save it
+        now, it is not recoverable afterwards. `expires_at` is an ISO date string; omit for a PAT that never expires.
         """
         return await self._pat.create_pat(name, expires_at=expires_at)
 
@@ -593,8 +593,8 @@ class KonectyClient:
         """
         The caller's MCP access level and OAuth-connected agents (GET /rest/auth/mcp/status).
 
-        Requires a first-party session; a PAT or OAuth token raises KonectyAPIError whose
-        errors carry the code ``mcp-status-requires-session``.
+        Requires a first-party session; a PAT raises KonectyAPIError whose errors carry the
+        code ``mcp-status-requires-session``, and an OAuth token, ``session_required``.
         """
         return await self._mcp_status.get_mcp_status()
 
@@ -1167,6 +1167,8 @@ class KonectyClient:
         ):
             result = await response.json()
             raise_if_audit_not_recorded(result)
+            if not result.get("success", False):
+                raise KonectyAPIError(result.get("errors", []))
             return result.get("data", [None])[0]
 
     async def get_document(self, document_id: str) -> Optional[KonectyDict]:

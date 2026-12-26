@@ -5,17 +5,44 @@ from urllib.parse import quote, urlparse
 
 import aiohttp
 
-from .exceptions import raise_if_audit_not_recorded
+from .exceptions import KonectyAPIError, raise_if_audit_not_recorded
+
+
+class KonectyUploadRefusedError(KonectyAPIError, aiohttp.ClientResponseError):
+    """
+    Raised when the server refuses an upload with a ``code`` (``insufficient_scope``, for one).
+
+    ``args[0]`` is the ``errors`` list, as in every KonectyAPIError. Also a
+    ``ClientResponseError``, which is what the upload raised before, with ``status``.
+    """
+
+    # O ``repr`` de ``aiohttp`` mostra os cabeçalhos do pedido, com o token.
+    __str__ = Exception.__str__
+    __repr__ = Exception.__repr__
+
+    def __init__(self, errors: list, response: aiohttp.ClientResponse) -> None:
+        aiohttp.ClientResponseError.__init__(
+            self,
+            response.request_info,
+            response.history,
+            status=response.status,
+            message=response.reason or "",
+            headers=response.headers,
+        )
+        self.args = (errors,)
 
 
 async def _raise_for_status(response: aiohttp.ClientResponse) -> None:
-    """``raise_for_status``, depois de ver se a recusa é a da auditoria não gravada."""
+    """``raise_for_status``, depois de ver se a recusa traz ``code``."""
     if response.status >= 400:
         try:
             body = await response.json(content_type=None)
         except ValueError:
             body = None
         raise_if_audit_not_recorded(body)
+        errors = body.get("errors") if isinstance(body, dict) else None
+        if isinstance(errors, list) and any(isinstance(item, dict) and item.get("code") for item in errors):
+            raise KonectyUploadRefusedError(errors, response)
     response.raise_for_status()
 
 
@@ -53,6 +80,7 @@ class FileManager:
         Returns:
             dict: Resposta JSON da API.
         Raises:
+            KonectyUploadRefusedError: recusa com ``code``; também é ``aiohttp.ClientResponseError``.
             aiohttp.ClientError, ValueError, TypeError
         """
         import aiohttp
