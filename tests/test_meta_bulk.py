@@ -19,7 +19,7 @@ from aiohttp import web
 from KonectySdkPython.lib.client import KonectyClient
 from KonectySdkPython.lib.exceptions import KonectyAPIError, KonectyMetaBulkError
 from KonectySdkPython.lib.feature_types import modules as module_types
-from KonectySdkPython.lib.feature_types.modules import UpdateManyOp
+from KonectySdkPython.lib.feature_types.modules import TENANT_CHANGED, TenantChange, UpdateManyOp
 
 FAKE_AUTH_ID = "fake-admin-auth-id-not-a-real-token"
 ITEM: Dict[str, Any] = {"_id": "Product", "type": "document", "name": "Product"}
@@ -455,3 +455,63 @@ async def test_400_module_invalid(stub_server) -> None:
 
     assert caught.value.status == 400
     assert caught.value.errors == [{"message": message}]
+
+
+# ------------------------------------------------------------------ #6324: meta alterada no tenant
+# TS: src/__test__/api/adminMetaBulk.test.ts (konecty-sdk), mesmos CASE.
+
+TENANT_MESSAGE = (
+    'DemoItem: alterado no tenant desde a última aplicação (modulo-demo@1.1.0) em scriptAfterSave; '
+    'envie overwrite ["DemoItem"] para sobrescrever'
+)
+EMPTY: Dict[str, Any] = {"applied": 0, "created": 0, "updated": 0, "deleted": 0, "warnings": [], "preservedHooks": {}}
+
+
+@pytest.mark.asyncio
+async def test_overwrite_goes_in_the_body_when_given(stub_server) -> None:
+    """CASE overwrite-body: `overwrite` vai no corpo como veio."""
+    stub_server.route("POST", "/api/document", EMPTY)
+
+    await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE, overwrite=["DemoItem"])  # type: ignore[arg-type]
+
+    assert stub_server.requests[0]["json"] == {"items": [ITEM], "module": MODULE, "overwrite": ["DemoItem"]}
+
+
+@pytest.mark.asyncio
+async def test_overwrite_is_left_out_when_not_given(stub_server) -> None:
+    """CASE overwrite-absent: sem `overwrite`, a chave não existe no corpo."""
+    stub_server.route("POST", "/api/document", EMPTY)
+
+    await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert "overwrite" not in stub_server.requests[0]["json"]
+
+
+@pytest.mark.asyncio
+async def test_tenant_changed_409_keeps_the_code(stub_server) -> None:
+    """CASE tenant-changed-409: o 409 mantém `code` TENANT_CHANGED."""
+    stub_server.route(
+        "POST",
+        "/api/document",
+        {"success": False, "errors": [{"code": "TENANT_CHANGED", "message": TENANT_MESSAGE}]},
+        status=409,
+    )
+
+    with pytest.raises(KonectyMetaBulkError) as caught:
+        await _client(stub_server).apply_meta_bulk([ITEM], module=MODULE)  # type: ignore[arg-type]
+
+    assert caught.value.status == 409
+    assert caught.value.errors == [{"code": "TENANT_CHANGED", "message": TENANT_MESSAGE}]
+    assert caught.value.errors[0]["code"] == TENANT_CHANGED
+
+
+@pytest.mark.asyncio
+async def test_dry_run_plan_tenant_changed_comes_back(stub_server) -> None:
+    """CASE tenant-changed-plan: `plan.tenantChanged` volta como veio."""
+    tenant_changed: List[TenantChange] = [{"_id": "DemoItem", "keys": ["scriptAfterSave"], "since": "modulo-demo@1.1.0"}]
+    plan = {"created": [], "updated": [{"_id": "DemoItem", "keys": ["scriptAfterSave"]}], "unchanged": 0, "hooksRemoved": {}, "tenantChanged": tenant_changed}
+    stub_server.route("POST", "/api/document", {**EMPTY, "plan": plan})
+
+    result = await _client(stub_server).apply_meta_bulk([ITEM], dry_run=True, module=MODULE)  # type: ignore[arg-type]
+
+    assert result["plan"]["tenantChanged"] == tenant_changed

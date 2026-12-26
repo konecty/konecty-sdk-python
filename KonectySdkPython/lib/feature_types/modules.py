@@ -76,6 +76,20 @@ class MetaModule(TypedDict):
     migrations: NotRequired[List[MetaModuleMigration]]
 
 
+#: Código do 409 de meta alterada no tenant desde a última aplicação do módulo (#6324); vem em ``errors[n]["code"]``.
+TENANT_CHANGED = "TENANT_CHANGED"
+
+
+class TenantChange(TypedDict):
+    """Item de ``plan.tenantChanged``: meta que o tenant alterou desde a última aplicação do módulo e que o lote mudaria."""
+
+    _id: str
+    #: Chaves de topo alteradas no tenant que o lote sobrescreveria, em ordem.
+    keys: List[str]
+    #: A última aplicação do módulo, ``<módulo>@<versão>``.
+    since: str
+
+
 class ModuleMigrationApplied(TypedDict):
     id: str
     direction: Literal["up", "down"]
