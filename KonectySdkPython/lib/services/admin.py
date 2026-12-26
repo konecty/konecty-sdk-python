@@ -352,6 +352,11 @@ class AdminService(BaseService):
         fica fora do corpo e o servidor usa o padrão (``deleteRemoved`` falso, ``hookMode``
         ``'preserve'``).
 
+        ``delete_removed`` sem ``module`` remove do banco todo metadado que não está em ``items``. Com
+        ``module``, remove só o que o registro do módulo lista (``list_modules``), que não está em
+        ``items`` e que nenhum outro módulo lista; o primeiro apply de um módulo não remove nada
+        (Konecty #6490). O ``Namespace`` nunca sai.
+
         Returns o corpo da rota, **sem** envelope ``{success, data}``: ``{applied, created, updated,
         deleted, warnings, preservedHooks}``, mais ``plan: {created, updated: [{_id, keys}],
         unchanged, hooksRemoved, namespace?}`` quando ``dry_run=True`` (nada é gravado). ``namespace:
