@@ -12,7 +12,9 @@ from .exceptions import (
     KonectyAPIError,
     KonectyError,
     KonectyValidationError,
+    raise_if_audit_not_recorded,
     raise_for_konecty_errors,
+    raise_for_update_errors,
 )
 from .feature_types.kpi import KpiConfig
 from .feature_types.modules import MetaModule, ModuleRecord
@@ -22,7 +24,7 @@ from .filters import KonectyFilter, KonectyFindParams
 from .http import StreamResponse
 from .http import request as _http_request
 from .serialization import json_serial
-from .services.admin import AdminService
+from .services.admin import AccessGrant, AdminService
 from .services.aggregation import AggregationService
 from .services.auth import _ENCODE_URI_COMPONENT_SAFE, AuthService
 from .services.change_user import ChangeUserService
@@ -551,7 +553,8 @@ class KonectyClient:
         """
         Get the session user (GET /rest/auth/info), including ``user["redirectURL"]``.
 
-        Returns ``{"logged": False}`` without a token or when the server refuses the session.
+        Returns ``{"logged": False}`` without a token or when the server refuses the session, and adds
+        ``errors`` when the session state is unknown (server failure, gateway): it may still be alive.
         """
         return await self._auth.info()
 
@@ -655,18 +658,20 @@ class KonectyClient:
         self,
         name: str,
         username: str,
-        access_map: Optional[Dict[str, str]] = None,
+        access_map: Optional[Dict[str, AccessGrant]] = None,
         *,
         capabilities: Optional[List[str]] = None,
+        group: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """
         Admin: create a Service Account with a sovereign access map (POST /api/admin/service-accounts).
 
-        `access_map` maps document name -> 'read' | 'readWrite'. `capabilities=["metaApply"]` lets
+        `access_map` maps document name -> 'read' | 'readWrite' | {"profile": name}. `group={"_id": ...}`
+        puts the account in an active Group, only on creation. `capabilities=["metaApply"]` lets
         the account call `apply_meta_bulk` without data access; `["checkAccess"]`, `check_access`.
         """
         return await self._admin.create_service_account(
-            name, username, access_map, capabilities=capabilities
+            name, username, access_map, capabilities=capabilities, group=group
         )
 
     async def apply_meta_bulk(
@@ -712,15 +717,25 @@ class KonectyClient:
         return await self._admin.read_meta(document)
 
     async def upsert_meta(
-        self, document: str, type: str, body: Dict[str, Any]
+        self,
+        document: str,
+        type: str,
+        body: Dict[str, Any],
+        *,
+        expected_version: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Admin: grava o metadado singleton de um tipo (PUT /api/admin/meta/{document}/{type}).
 
         Campo de hook que o `body` omite é preservado do metadado já gravado e volta nomeado em
         `data["preservedHooks"]`; para remover um hook, envie `None` naquele campo.
+
+        Com `expected_version` (a `version` de `read_meta`), nada é gravado se o metadado mudou
+        depois dela: `KonectyConflictError`. Sem ela, a última gravação vence.
         """
-        return await self._admin.upsert_meta(document, type, body)
+        return await self._admin.upsert_meta(
+            document, type, body, expected_version=expected_version
+        )
 
     async def delete_meta(self, document: str, type: str) -> Dict[str, Any]:
         """Admin: remove e versiona a remoção (DELETE /api/admin/meta/{document}/{type})."""
@@ -744,7 +759,7 @@ class KonectyClient:
         return await self._admin.list_service_accounts()
 
     async def update_service_account_access(
-        self, service_account_id: str, access_map: Dict[str, str]
+        self, service_account_id: str, access_map: Dict[str, AccessGrant]
     ) -> Dict[str, Any]:
         """Admin: replace a Service Account's access map (PUT /api/admin/service-accounts/{id}/access)."""
         return await self._admin.update_service_account_access(
@@ -1065,6 +1080,7 @@ class KonectyClient:
             ) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
                 errors = result.get("errors", [])
                 raise KonectyAPIError(errors)
@@ -1074,8 +1090,15 @@ class KonectyClient:
             return result_data[0]
 
     async def update_one(
-        self, module: str, id: str, updatedAt: datetime, data: KonectyDict
+        self,
+        module: str,
+        id: str,
+        updatedAt: datetime,
+        data: KonectyDict,
+        *,
+        check_updated_at: bool = False,
     ) -> Optional[KonectyDict]:
+        """Altera um registro. ``check_updated_at``: ver ``update``."""
         endpoint = f"/rest/data/{module}"
         cleaned_data = {
             k: v for k, v in data.items() if k not in KONECTY_UPDATE_IGNORE_FIELDS
@@ -1088,6 +1111,7 @@ class KonectyClient:
                 }
             ],
             "data": json.loads(json.dumps(cleaned_data, default=json_serial)),
+            **({"checkUpdatedAt": True} if check_updated_at else {}),
         }
         async with (
             aiohttp.ClientSession(base_url=self.base_url) as session,
@@ -1098,14 +1122,26 @@ class KonectyClient:
             ) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
-                errors = result.get("errors", [])
-                raise KonectyAPIError(errors)
+                raise_for_update_errors(result.get("errors", []))
             return result.get("data", [None])[0]
 
     async def update(
-        self, module: str, ids: list[KonectyUpdateId], data: KonectyDict
+        self,
+        module: str,
+        ids: list[KonectyUpdateId],
+        data: KonectyDict,
+        *,
+        check_updated_at: bool = False,
     ) -> list[KonectyDict]:
+        """
+        Altera os registros. Por padrão a última gravação vence, mesmo com ``_updatedAt`` antigo.
+
+        Com ``check_updated_at=True``, se algum registro mudou depois do ``_updatedAt`` enviado,
+        nada é gravado e levanta ``KonectyConflictError``, com os ``record_ids``. A data precisa
+        de fuso. Servidor sem ``data.update.checkUpdatedAt`` em ``GET /rest/features`` ignora a opção.
+        """
         endpoint = f"/rest/data/{module}"
         cleaned_data = {
             k: v for k, v in data.items() if k not in KONECTY_UPDATE_IGNORE_FIELDS
@@ -1113,15 +1149,16 @@ class KonectyClient:
         payload = {
             "ids": [id.to_dict() for id in ids],
             "data": json.loads(json.dumps(cleaned_data, default=json_serial)),
+            **({"checkUpdatedAt": True} if check_updated_at else {}),
         }
         async with (
             aiohttp.ClientSession(base_url=self.base_url) as session,
             session.put(endpoint, headers=self.headers, json=payload) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             if not result.get("success", False):
-                errors = result.get("errors", [])
-                raise KonectyAPIError(errors)
+                raise_for_update_errors(result.get("errors", []))
             return result.get("data", [])
 
     async def delete_one(
@@ -1141,6 +1178,7 @@ class KonectyClient:
             session.delete(endpoint, headers=self.headers, json=payload) as response,
         ):
             result = await response.json()
+            raise_if_audit_not_recorded(result)
             return result.get("data", [None])[0]
 
     async def get_document(self, document_id: str) -> Optional[KonectyDict]:

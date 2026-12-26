@@ -34,11 +34,13 @@ Quando `success` é falso, o SDK converte a resposta em exceção `KonectyAPIErr
 | `/api/auth/google/start`                                          | GET    | Inicia o login Google (authorization code hospedado pelo Konecty). Query: `client_id`, `redirect_uri`, `state`. Responde 302 para o Google — o SDK apenas monta a URL. | `google_login_url` em client.py (não faz request)   |
 | `/api/auth/google/session`                                        | POST   | Troca o código de uso único (TTL 60s) do callback pela sessão. Corpo: `code` e telemetria opcional (`geolocation`, `resolution`, `source`, `fingerprint`). Retorna `authId` e `user`. | `exchange_google_code` em client.py                 |
 | `/api/auth/impersonate`                                            | POST   | Emite sessão de suporte (1 h) para outro usuário; exige admin com sessão first-party. Corpo: exatamente um de `userId` ou `code` (inteiro). Retorna `authId`, `expiresAt` (ISO) e `user` (`_id`, `name`, `username`); o `authId` não é adotado pelo client. Erros com `code`: `IMPERSONATE_FORBIDDEN`, `IMPERSONATE_INVALID_TARGET`, `IMPERSONATE_TARGET_NOT_FOUND`, `IMPERSONATE_TARGET_NOT_ALLOWED`, `IMPERSONATED_SESSION_FORBIDDEN`, `admin-credential-routes-require-session`; `failed` sem código reconhecido. | `impersonate` em client.py                          |
-| `/api/auth/login-options`                                         | GET    | Flags de métodos de login do namespace (`passwordEnabled`, `emailOtpEnabled`, `whatsAppOtpEnabled`, `webauthnEnabled`, `webauthnRequired`, `googleEnabled`). | `get_login_options` em client.py                    |
+| `/api/auth/login-options`                                         | GET    | Flags de métodos de login do namespace (`passwordEnabled`, `emailOtpEnabled`, `whatsAppOtpEnabled`, `webauthnEnabled`, `webauthnRequired`, `googleEnabled`), `authCookieSuffix` e `authCookieHttpOnly` (o servidor grava o cookie de sessão com `HttpOnly`; `exchange_google_code` e `info` trazem `authCookieHttpOnly: true`, e o app web que repassa a sessão ao navegador grava o dele também com `HttpOnly`). | `get_login_options` em client.py                    |
 | `/api/document`                                                    | POST   | Aplica um lote de metadados numa transação (`apply_meta_bulk`). Corpo: `items` e, opcionais, `deleteRemoved`, `dryRun` (devolve `plan` sem gravar; com `namespacePatch`, `plan.namespace.keys` traz as chaves do Namespace que mudariam), `hookMode` (`preserve`/`replace`), `namespacePatch` e `module` (`{name, version, migrations?}`: versiona o lote e roda migrações; a resposta ganha `module: {name, version, previousVersion, migrations}`, ou `{name, version, pending, undo}` com `dryRun`; migração com `script` exige token de admin, senão 403; recusas 403, 409 e 422 também viram `KonectyMetaBulkError`). Resposta **sem** envelope: `{applied, created, updated, deleted, warnings, preservedHooks, plan?, module?}`. Admin ou service account com `capabilities: ["metaApply"]`. Erros em quatro formatos (`{errors}`, `{error}`, 413 do Fastify, texto puro) viram `KonectyMetaBulkError` com `status` e `errors: [{message, code?}]`. | `apply_meta_bulk` em client.py |
 | `/api/modules`                                                    | GET    | Registro dos módulos aplicados (`list_modules`). Array puro de `ModuleRecord` (`name`, `version`, `status`, `metas`, `hooks`, `migrations`, `updatedAt`), `core` incluído. Admin ou service account com `capabilities: ["metaApply"]`; 401/403 em texto puro viram `KonectyMetaBulkError`. | `list_modules` em client.py |
-| `/api/admin/service-accounts`                                     | POST   | Cria service account (`create_service_account`). Corpo: `name`, `username`, `accessMap?`, `capabilities?` (`metaApply` e `checkAccess`). | `create_service_account` em client.py |
-| `/rest/auth/info`                                                 | GET    | Usuário da sessão e namespace: `logged` e `user` (`_id`, `name`, `email`, `login`, `group`, `role`, `access`, `locale`, `namespace`, `redirectURL` — página para abrir a interface, ou `null`; em sessão de suporte, também `impersonatedBy` `{_id, name}` e `impersonationExpiresAt`, ISO). Sem token não faz request; 4xx/5xx viram `{"logged": False}`. | `info` em client.py                                 |
+| `/api/admin/service-accounts`                                     | POST   | Cria service account (`create_service_account`). Corpo: `name`, `username`, `accessMap?`, `capabilities?` (`metaApply` e `checkAccess`), `group?` (`{_id}`, só na criação). Valor do `accessMap`: `read`, `readWrite` ou `{profile}`; perfil com `changePassword` é recusado (400). Antes de mandar `group`, confira se o `GET /rest/features` traz `admin.serviceAccounts.createWithGroup`: um backend anterior o ignora sem erro. | `create_service_account` em client.py |
+| `/api/admin/meta/{document}` | GET | Metadado de um documento (`read_meta`), com sessão de admin. `version`, ao lado de `data`, é a do histórico (`0` sem histórico); não vem com `METADATA_DIR` nem de servidor anterior. | `read_meta` em client.py |
+| `/api/admin/meta/{document}/{type}` | PUT | Grava o metadado (`upsert_meta`), com sessão de admin. Com `expected_version`, se o metadado mudou depois dessa versão nada é gravado: `KonectyConflictError`, com o `_id` do metadado em `record_ids`. Sem ela, a última gravação vence. `INTERNAL_ERROR` ou resposta perdida: leia antes de repetir, porque pode ter gravado. Um servidor anterior ignora o parâmetro sem avisar; confira `admin.meta.upsert.expectedVersion` em `GET /rest/features`. | `upsert_meta` em client.py |
+| `/rest/auth/info`                                                 | GET    | Usuário da sessão e namespace: `logged` e `user` (`_id`, `name`, `email`, `login`, `group`, `role`, `access`, `locale`, `namespace`, `redirectURL` — página para abrir a interface, ou `null`; em sessão de suporte, também `impersonatedBy` `{_id, name}` e `impersonationExpiresAt`, ISO). Sem token não faz request; 401 vira `{"logged": False}`; outro 4xx/5xx traz também `errors`, porque não deu para saber e a sessão pode seguir viva. | `info` em client.py                                 |
 
 O parâmetro `module` (ou `document`) identifica o tipo de documento no Konecty (ex.: Contact, User, Setting).
 
@@ -261,8 +263,26 @@ O corpo da requisição é um único objeto com os campos do documento. O SDK re
 
 O corpo contém:
 
-- **ids:** lista de objetos com `_id` (identificador do registro) e `_updatedAt` (data da última atualização no formato Konecty `$date`). O Konecty usa isso para controle de concorrência.
+- **ids:** lista de objetos com `_id` (identificador do registro) e `_updatedAt` (data da última atualização no formato Konecty `$date`).
 - **data:** objeto com apenas os campos a serem atualizados.
+
+- **checkUpdatedAt:** só com `check_updated_at=True`.
+
+Por padrão a última gravação vence: um `_updatedAt` antigo grava por cima do que outra pessoa gravou. Com `check_updated_at=True` em `update` ou `update_one`, se algum registro mudou depois do `_updatedAt` enviado, **nenhum** é gravado e o SDK levanta `KonectyConflictError` (`code="CONFLICT"`, `record_ids`), subclasse de `KonectyAPIError`:
+
+```python
+from KonectySdkPython.lib.exceptions import KonectyConflictError
+
+try:
+    saved = await client.update_one("Product", record_id, updated_at, {"credits": 9}, check_updated_at=True)
+    updated_at = datetime.fromisoformat(saved["_updatedAt"].replace("Z", "+00:00"))  # para a próxima gravação
+except KonectyConflictError as conflict:
+    ...  # leia conflict.record_ids de novo e refaça a mudança sobre o valor atual
+```
+
+- A data precisa de fuso: com `datetime` sem fuso, o servidor responde `VALIDATION_ERROR`.
+- `KonectyAPIError` com `code` `INTERNAL_ERROR` em `args[0]`, ou sem `code`, tempo esgotado e conexão caída não dizem se a gravação aconteceu: leia o registro antes de repetir. Tratar só `KonectyConflictError` não cobre esses casos.
+- Exige um Konecty com `data.update.checkUpdatedAt` em `GET /rest/features`. O anterior ignora a opção.
 
 O SDK não envia no `data` os campos em `KONECTY_UPDATE_IGNORE_FIELDS` (\_id, code, \_updatedAt, \_createdAt, \_createdBy). O tipo `KonectyUpdateId` e `KonectyDateTime` em types.py garantem o formato correto.
 
@@ -330,6 +350,12 @@ Além das consultas salvas, o Konecty expõe execução direta de consultas cros
 - Permissões: aplicadas por documento; falhas de acesso podem aparecer em warnings na meta ou em erros.
 - O stream retornado pelo SDK é um gerador assíncrono; consumir uma única vez; total e meta ficam disponíveis no objeto resultado (total também no header X-Total-Count).
 - **Criador tipado:** O SDK expõe em `lib.feature_types.query_json` classes/dataclasses fortemente tipadas para montar o corpo da query sem builder: `QueryJson`, `QueryRelation`, `QueryFilter`, `QueryFilterCondition`, `QuerySortItem`, `AggregatorSpec`, `ExplicitJoinCondition`. Use propriedades para preencher e chame `to_dict()` no `QueryJson` (ou passe a instância diretamente para `execute_query_json`, que aceita objetos com `to_dict()` ou `model_dump()`). Tipos Literal para `AggregatorName`, `FilterMatch`, `SortDirection` garantem intellisense alinhado ao schema do Konecty.
+
+## Auditoria de conta de serviço
+
+O Konecty só faz a ação de uma conta de serviço depois de gravar a auditoria dela. Se não conseguir, responde HTTP 503 com o código `AUDIT_NOT_RECORDED`, e o SDK levanta `KonectyAuditNotRecordedError` (subclasse de `KonectyAPIError`, com `.code`), também em `delete_one` e no envio de arquivo. `upload_file_post` devolve a resposta sem ler o corpo, e por isso só levanta com o HTTP 503. `apply_meta_bulk` segue com `KonectyMetaBulkError`, com o código em `.errors`.
+
+Nada foi gravado nem enviado: repita o mesmo pedido. O SDK não repete sozinho. O servidor anuncia a regra em `GET /rest/features` como `audit.serviceAccounts.blocking`. Equivalente TypeScript: `AUDIT_NOT_RECORDED` e `KonectyAuditNotRecordedError` em `@konecty/sdk/Client`.
 
 ## Outros endpoints do Konecty (não utilizados pelo SDK)
 

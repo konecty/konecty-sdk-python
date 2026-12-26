@@ -1,5 +1,6 @@
 """Auth API: Google hosted authorization code flow, login options and session info."""
 
+from http import HTTPStatus
 from typing import Any, Dict, Optional, Union
 from urllib.parse import quote, urlencode
 
@@ -70,6 +71,21 @@ def _first_error_message(error: KonectyAPIError) -> str:
     return str(error)
 
 
+def _info_without_user(status: Optional[int], errors: Any) -> Dict[str, Any]:
+    """
+    Resposta de ``info`` sem usuário: ``errors`` só quando não deu para saber da sessão.
+
+    Como ``errorItemsFromResponseBody`` do SDK TypeScript, os erros do corpo só passam quando algum
+    traz ``code``; o resto vira ``"<status> - <motivo>"``.
+    """
+    if status is None or status == HTTPStatus.UNAUTHORIZED:
+        return {"logged": False}
+    if isinstance(errors, list) and any(isinstance(item, dict) and item.get("code") for item in errors):
+        return {"logged": False, "errors": errors}
+    reason = next((known.phrase for known in HTTPStatus if known == status), "")
+    return {"logged": False, "errors": [{"message": f"{status} - {reason}"}]}
+
+
 def _encode_query(params: list) -> str:
     """
     Codifica o query string como `encodeURIComponent` do SDK TypeScript.
@@ -121,6 +137,10 @@ class AuthService(BaseService):
         as the message plus the machine-readable ``code`` — and leaves the client
         authentication state untouched. The error subclasses KonectyAPIError, so callers
         catching that keep working.
+
+        The response carries ``authCookieHttpOnly: True`` when the namespace has the option on.
+        A web app that relays the session to a browser must then write its own ``_authTokenId``
+        with ``HttpOnly`` too, or it recreates the readable copy the option removes.
         """
         payload: Dict[str, Any] = {"code": code}
         if geolocation is not None:
@@ -196,7 +216,9 @@ class AuthService(BaseService):
 
     async def get_login_options(self) -> Dict[str, Any]:
         """GET /api/auth/login-options. Flags: passwordEnabled, emailOtpEnabled,
-        whatsAppOtpEnabled, webauthnEnabled, webauthnRequired, googleEnabled."""
+        whatsAppOtpEnabled, webauthnEnabled, webauthnRequired, googleEnabled. Also
+        authCookieSuffix (str) and authCookieHttpOnly (bool: the server writes the session
+        cookie with HttpOnly); both are absent on servers that do not know them."""
         return await self._get(LOGIN_OPTIONS_PATH)
 
     async def info(self) -> Dict[str, Any]:
@@ -207,20 +229,23 @@ class AuthService(BaseService):
         ``locale``, ``namespace`` and ``redirectURL`` — the page to open the interface on, or
         None when the user record sets none. In a support session (see ``impersonate``) it also
         carries ``impersonatedBy`` (``{"_id", "name"}`` of the admin) and ``impersonationExpiresAt``
-        (ISO 8601). Keys are the wire names, as in the TypeScript SDK.
+        (ISO 8601). Keys are the wire names, as in the TypeScript SDK. The top level carries
+        ``authCookieHttpOnly: True`` when the namespace has the option on.
 
         Same contract as ``KonectyClient.info()`` in the TypeScript SDK: without a token there is
-        no session to ask about, so no request goes out; a 4xx/5xx answer means not logged. Both
-        return ``{"logged": False}``.
+        no session to ask about, so no request goes out; that and a 401 return ``{"logged": False}``.
+        Any other 4xx/5xx says nothing about the session, which may still be alive: the answer is
+        ``{"logged": False, "errors": [{"message", "code"?}]}``. No answer at all (connection refused,
+        timeout) raises the aiohttp error.
         """
         if not self._client.auth_id:
             return {"logged": False}
         try:
             return await self._get(USER_INFO_PATH)
-        except KonectyAPIError:
-            return {"logged": False}
-        except aiohttp.ContentTypeError as error:
-            # 401 sem corpo JSON: o http layer tenta ler JSON antes de olhar o status.
-            if error.status >= 400:
-                return {"logged": False}
+        except KonectyAPIError as error:
+            return _info_without_user(error.status, error.args[0])
+        except (aiohttp.ContentTypeError, ValueError) as error:
+            # Erro sem corpo JSON: o http layer tenta ler JSON antes de olhar o status.
+            if getattr(error, "status", 0) >= 400:
+                return _info_without_user(error.status, None)
             raise

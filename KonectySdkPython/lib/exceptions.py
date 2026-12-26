@@ -12,7 +12,8 @@ class KonectyError(Exception):
 class KonectyAPIError(KonectyError):
     """Raised when the API returns success=false or a non-2xx status."""
 
-    pass
+    #: Status HTTP da resposta de erro, quando a exceção vem de ``lib/http.py``.
+    status: Optional[int] = None
 
 
 class KonectyGoogleSessionError(KonectyAPIError):
@@ -255,6 +256,29 @@ class KonectyDistanceSortUnavailableError(KonectyAPIError):
         self.code = DISTANCE_SORT_UNAVAILABLE
 
 
+#: A ação de uma conta de serviço não foi feita porque o Konecty não conseguiu gravar a
+#: auditoria dela (HTTP 503). Espelha ``AUDIT_NOT_RECORDED`` no SDK TypeScript — manter os
+#: dois em sincronia.
+AUDIT_NOT_RECORDED = "AUDIT_NOT_RECORDED"
+
+
+class KonectyAuditNotRecordedError(KonectyAPIError):
+    """
+    Raised when a service account's action was not performed because its audit record could
+    not be saved. Nothing was written or sent: repeat the same request.
+
+    The server announces the rule in ``GET /rest/features`` as ``audit.serviceAccounts.blocking``.
+    Mirrors KonectyAuditNotRecordedError in the TypeScript SDK (``src/sdk/errors.ts``).
+    """
+
+    def __init__(self, message: Optional[str] = None) -> None:
+        super().__init__(
+            message
+            or "The action was not performed because its audit record could not be saved"
+        )
+        self.code = AUDIT_NOT_RECORDED
+
+
 #: Códigos que o SDK promove a exceção própria. A tabela existe para que um
 #: código novo seja UMA linha em vez de mais um ``if`` no meio do fluxo — e para
 #: que a lista de códigos suportados seja legível de uma vez, ao lado da lista
@@ -262,6 +286,7 @@ class KonectyDistanceSortUnavailableError(KonectyAPIError):
 #:
 #: Todo código ausente daqui continua virando ``KonectyAPIError`` genérico.
 _ERROR_BY_CODE = {
+    AUDIT_NOT_RECORDED: KonectyAuditNotRecordedError,
     SORT_ABOVE_MAX_PAGE_SIZE: KonectySortLimitError,
     WITHIN_RADIUS_INVALID_VALUE: KonectyWithinRadiusValueError,
     WITHIN_RADIUS_CENTER_UNRESOLVED: KonectyWithinRadiusCenterError,
@@ -269,6 +294,14 @@ _ERROR_BY_CODE = {
     WITHIN_RADIUS_TOO_MANY_CENTERS: KonectyWithinRadiusTooManyCentersError,
     DISTANCE_SORT_UNAVAILABLE: KonectyDistanceSortUnavailableError,
 }
+
+
+def raise_if_audit_not_recorded(body: object) -> None:
+    """Lança ``KonectyAuditNotRecordedError`` se o corpo da resposta traz essa recusa."""
+    errors = body.get("errors") if isinstance(body, dict) else None
+    for error in errors if isinstance(errors, list) else []:
+        if isinstance(error, dict) and error.get("code") == AUDIT_NOT_RECORDED:
+            raise KonectyAuditNotRecordedError(error.get("message"))
 
 
 def raise_for_konecty_errors(errors: object) -> None:
@@ -292,6 +325,39 @@ def raise_for_konecty_errors(errors: object) -> None:
             message = error.get("message")
             raise exception_class(message) if message else exception_class()
 
+    raise KonectyAPIError(errors)
+
+
+#: Código da recusa do ``update`` com ``check_updated_at``: o registro mudou depois
+#: do ``_updatedAt`` enviado, e nada foi gravado. Espelha ``CONFLICT`` no SDK
+#: TypeScript — manter os dois em sincronia.
+CONFLICT = "CONFLICT"
+
+
+class KonectyConflictError(KonectyAPIError):
+    """
+    Raised by ``update`` and ``update_one`` with ``check_updated_at=True`` when a record
+    changed after the given ``_updatedAt``. Nothing in the request was written.
+
+    ``record_ids`` lists the records that changed. Read them again and reapply the change
+    on the current values. The TypeScript SDK returns the same ``errors`` instead of raising.
+    """
+
+    def __init__(self, errors: List[Dict[str, Any]]) -> None:
+        super().__init__(errors)
+        self.code = CONFLICT
+        self.record_ids = [error["recordId"] for error in errors]
+
+
+def raise_for_update_errors(errors: List[Dict[str, Any]]) -> None:
+    """Lança ``KonectyConflictError`` no conflito e ``KonectyAPIError`` nas outras recusas."""
+    conflicts = [
+        error
+        for error in errors
+        if isinstance(error, dict) and error.get("code") == CONFLICT
+    ]
+    if conflicts:
+        raise KonectyConflictError(conflicts)
     raise KonectyAPIError(errors)
 
 
