@@ -58,6 +58,8 @@ class KonectyFalso:
         self.namespace: Dict[str, Any] = {"_id": "Namespace", "type": "namespace", "ns": "acme"}
         self.requisicoes: List[Dict[str, Any]] = []
         self.falhas: List[int] = []
+        #: A aplicação grava, mas o gateway devolve 504 no lugar da resposta.
+        self.gateway_estoura = False
         self.erros_de_schema: Optional[List[Dict[str, Any]]] = None
         self.preserved_hooks: Dict[str, List[str]] = {}
         self.app = web.Application()
@@ -101,6 +103,8 @@ class KonectyFalso:
             self.metas[item["_id"]] = item
         if corpo.get("namespacePatch"):
             self.namespace.update(corpo["namespacePatch"])
+        if self.gateway_estoura:
+            return web.Response(text="Gateway Timeout", status=504)
         return web.json_response(
             {"applied": len(itens), "created": 0, "updated": 0, "deleted": 0, "warnings": [], "preservedHooks": self.preserved_hooks}
         )
