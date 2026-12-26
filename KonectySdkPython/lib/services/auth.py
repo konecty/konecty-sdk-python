@@ -11,6 +11,7 @@ from ..exceptions import (
     KonectyGoogleSessionError,
     KonectyImpersonateError,
 )
+from ..http import status_line
 from .base import BaseService
 
 GOOGLE_START_PATH = "/api/auth/google/start"
@@ -82,8 +83,7 @@ def _info_without_user(status: Optional[int], errors: Any) -> Dict[str, Any]:
         return {"logged": False}
     if isinstance(errors, list) and any(isinstance(item, dict) and item.get("code") for item in errors):
         return {"logged": False, "errors": errors}
-    reason = next((known.phrase for known in HTTPStatus if known == status), "")
-    return {"logged": False, "errors": [{"message": f"{status} - {reason}"}]}
+    return {"logged": False, "errors": [{"message": status_line(status)}]}
 
 
 def _encode_query(params: list) -> str:

@@ -1,6 +1,7 @@
 """HTTP helpers for Konecty API requests. Used by KonectyClient and services."""
 
 import logging
+from http import HTTPStatus
 from typing import Any, Dict, Optional, Tuple, Union
 
 import aiohttp
@@ -8,6 +9,12 @@ import aiohttp
 from .exceptions import KonectyAPIError, raise_if_audit_not_recorded
 
 logger = logging.getLogger(__name__)
+
+
+def status_line(status: int) -> str:
+    """``"502 - Bad Gateway"``, the message the TypeScript SDK gives an error without a usable body."""
+    reason = next((known.phrase for known in HTTPStatus if known == status), "")
+    return f"{status} - {reason}"
 
 
 class StreamResponse:

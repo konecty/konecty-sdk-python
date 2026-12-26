@@ -29,6 +29,7 @@ from .services.auth import _ENCODE_URI_COMPONENT_SAFE, AuthService
 from .services.change_user import ChangeUserService
 from .services.check_access import CheckAccessService
 from .services.comments import CommentsService
+from .services.credentials import CredentialsService
 from .services.export import ExportService
 from .services.files import FilesService
 from .services.notifications import NotificationsService
@@ -582,6 +583,45 @@ class KonectyClient:
     async def revoke_pat(self, pat_id: str) -> Dict[str, Any]:
         """Revoke one of the caller's own Personal Access Tokens (DELETE /rest/auth/pat/{pat_id})."""
         return await self._pat.revoke_pat(pat_id)
+
+    @property
+    def _credentials(self) -> CredentialsService:
+        if not hasattr(self, "_credentials_service"):
+            self._credentials_service = CredentialsService(self)
+        return self._credentials_service
+
+    async def set_credential(
+        self, document: str, record_id: str, field: str, credential: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """
+        Store the connector credential of a record field
+        (PUT /rest/data/{document}/{record_id}/credential/{field}).
+
+        ``credential`` is ``{"kind": "apiKey", "apiKey": ...}`` or ``{"kind": "oauth2",
+        "accessToken", "refreshToken"?, "expiresIn"?, "expiresAt"?, "tokenUrl"?, "clientId"?,
+        "clientSecret"?}``. Returns the presence ``{isSet, kind, updatedAt}`` in ``data``; the
+        secret never comes back. Raises KonectyCredentialError with a ``code``.
+        """
+        return await self._credentials.set_credential(document, record_id, field, credential)
+
+    async def remove_credential(self, document: str, record_id: str, field: str) -> Dict[str, Any]:
+        """Remove the connector credential (DELETE .../credential/{field}). Raises KonectyCredentialError."""
+        return await self._credentials.remove_credential(document, record_id, field)
+
+    async def request_with_credential(
+        self, document: str, record_id: str, field: str, request: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """
+        Have Konecty call the provider with the record's credential
+        (POST .../credential/{field}/request). ``request`` is ``{"method"?, "url", "headers"?,
+        "body"?}``; ``data`` is ``{status, headers, body}`` with any secret value replaced by
+        ``[redacted]``. Raises KonectyCredentialError.
+        """
+        return await self._credentials.request_with_credential(document, record_id, field, request)
+
+    async def rekey_credentials(self) -> Dict[str, Any]:
+        """Re-encrypt every credential with the current server key (POST /rest/credentials/rekey). Admin only."""
+        return await self._credentials.rekey_credentials()
 
     @property
     def _mcp_status(self) -> McpStatusService:

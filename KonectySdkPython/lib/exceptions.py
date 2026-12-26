@@ -52,6 +52,26 @@ class KonectyImpersonateError(KonectyAPIError):
         self.code = code
 
 
+class KonectyCredentialError(KonectyAPIError):
+    """
+    Raised by the connector credential methods (``set_credential``, ``remove_credential``,
+    ``request_with_credential``, ``rekey_credentials``). Carries the machine-readable
+    ``code`` from ``errors[].code``, one of ``CREDENTIAL_ERROR_CODES`` in
+    ``services/credentials.py``; ``failed`` covers answers without a recognised code,
+    unreadable bodies (a gateway's HTML in a 502/504) and requests without an answer.
+    ``status`` is the HTTP status, ``0`` when there was no answer.
+
+    The TypeScript SDK returns ``{ success: false, status, errors }`` instead of throwing
+    (same convention as its PAT methods); the ``code`` is the same for the same response.
+    Subclasses KonectyAPIError so existing ``except KonectyAPIError`` keeps working.
+    """
+
+    def __init__(self, code: str, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
 class KonectyMetaBulkError(KonectyAPIError):
     """
     Raised by ``apply_meta_bulk`` when ``POST /api/document`` answers 4xx/5xx.

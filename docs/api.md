@@ -326,6 +326,17 @@ O SDK utiliza também os seguintes endpoints, expostos como métodos no `Konecty
 | `/rest/query/saved/{id}`                                                                           | GET/PUT/DELETE  | `get_saved_query`, `update_saved_query`, `delete_saved_query`.                                                                     |
 | `/rest/query/saved/{id}/share`                                                                     | PATCH           | `share_saved_query` — body sharedWith (array), isPublic opcional.                                                                  |
 
+## Credenciais de conectores
+
+O Konecty guarda o segredo que o servidor precisa usar (token OAuth com renovação, chave de API) de um campo do tipo `credential`, cifrado fora do registro (ADR-0031 do `konecty/Konecty`, Hub #6111). O registro só mostra a presença `{isSet, kind, updatedAt}`, e o segredo nunca volta ao chamador. Os segmentos do caminho são codificados como o `encodeURIComponent` do SDK TypeScript (`conta 1` → `conta%201`). Toda falha levanta `KonectyCredentialError` (subclasse de `KonectyAPIError`) com o `status` HTTP (`0` sem resposta) e o `code` de `CREDENTIAL_ERROR_CODES` (`services/credentials.py`), ou `failed` quando a resposta não traz um código dessa lista, o corpo não é JSON (o HTML de um gateway em 502/504) ou não houve resposta. A exceção é a auditoria não gravada, que segue como `KonectyAuditNotRecordedError`. Conflito com outra requisição (a credencial ou o registro mudou no meio) responde 409 `credential-conflict`: tente de novo. Resposta do servidor externo acima de 10 MB responde 502 `credential-response-too-large` (Hub #6709). Token OAuth (agente no `/mcp`) recebe `credential-oauth-forbidden`; usar ou trocar a credencial exige poder editar o registro e o campo, com um acesso do próprio documento. A origem permitida é a de `allowedOrigins` ou, com `originFields`, a dos campos do registro (Hub #6557): se o conector do registro mudar, a chamada responde `credential-origin-not-allowed` até gravar a credencial de novo. Rede interna responde `credential-address-not-allowed`, e sessão de suporte, `IMPERSONATED_SESSION_FORBIDDEN`.
+
+| Endpoint | Método | Uso no SDK |
+| --- | --- | --- |
+| `/rest/data/{document}/{record_id}/credential/{field}` | PUT | `set_credential` — corpo `{"kind": "apiKey", "apiKey"}` ou `{"kind": "oauth2", "accessToken", "refreshToken"?, "expiresIn"?, "expiresAt"?, "tokenUrl"?, "clientId"?, "clientSecret"?}`; `data` é a presença. |
+| `/rest/data/{document}/{record_id}/credential/{field}` | DELETE | `remove_credential` — apaga o segredo e limpa o campo. |
+| `/rest/data/{document}/{record_id}/credential/{field}/request` | POST | `request_with_credential` — corpo `{"method"?, "url", "headers"?, "body"?}`; o Konecty chama o provedor (só origens permitidas, sem seguir redirect, renovando o OAuth quando preciso) e `data` é `{status, headers, body}` (`headers` traz `content-type`, `location` e os `responseHeaders` do campo), com o segredo trocado por `[redacted]`. |
+| `/rest/credentials/rekey` | POST | `rekey_credentials` — só admin; recifra tudo com a chave atual; `data` é `{rekeyed, keyId}`. |
+
 ## Query customizada (JSON e SQL)
 
 Além das consultas salvas, o Konecty expõe execução direta de consultas cross-module via dois endpoints. O SDK oferece `execute_query_json` e `execute_query_sql`; ambos retornam um objeto com stream (gerador assíncrono de registros), total (quando solicitado) e meta (quando solicitado).
