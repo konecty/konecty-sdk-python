@@ -6,9 +6,14 @@ URL byte for byte (`conta 1` → `conta%201`), same wire body, same error code.
 """
 
 import pytest
+from aiohttp import web
 
 from KonectySdkPython.lib.client import KonectyClient
-from KonectySdkPython.lib.exceptions import KonectyAPIError, KonectyCredentialError
+from KonectySdkPython.lib.exceptions import (
+    KonectyAPIError,
+    KonectyAuditNotRecordedError,
+    KonectyCredentialError,
+)
 from KonectySdkPython.lib.services.credentials import credential_path
 
 FAKE_AUTH_ID = "fake-session-auth-id"
@@ -247,3 +252,84 @@ async def test_declared_response_headers_come_back(stub_server) -> None:
     )
 
     assert result == {"success": True, "data": answer}
+
+
+GATEWAY_HTML = "<html><body><h1>Gateway error</h1></body></html>"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "content_type", "body", "message"),
+    [
+        (502, "text/html", GATEWAY_HTML, "502 - Bad Gateway"),
+        (504, "text/html", GATEWAY_HTML, "504 - Gateway Timeout"),
+        (502, "application/json", GATEWAY_HTML, "502 - Bad Gateway"),
+        (200, "text/html", GATEWAY_HTML, "200 - OK"),
+        (404, "application/json", '{"statusCode": 404, "error": "Not Found"}', "404 - Not Found"),
+    ],
+)
+async def test_answers_without_an_errors_list_become_failed_with_the_status(
+    stub_server, status: int, content_type: str, body: str, message: str
+) -> None:
+    """Equivalent TS test: it.each('returns failed with the status for %i %s without an errors list')."""
+    stub_server.route(
+        "POST",
+        f"{SLOT}/request",
+        web.Response(status=status, text=body, content_type=content_type),
+    )
+
+    with pytest.raises(KonectyCredentialError) as raised:
+        await _client(stub_server).request_with_credential(
+            "DemoConta", "conta 1", "github", {"url": "https://provider.example/me"}
+        )
+
+    assert (raised.value.code, raised.value.status) == ("failed", status)
+    assert str(raised.value) == message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "error", "code"),
+    [
+        (409, {"message": "changed", "code": "credential-conflict"}, "credential-conflict"),
+        (401, {"message": "Unauthorized"}, "failed"),
+        (200, {"message": "refused", "code": "credential-invalid"}, "credential-invalid"),
+    ],
+)
+async def test_server_errors_carry_the_http_status(
+    stub_server, status: int, error: dict, code: str
+) -> None:
+    """Equivalent TS test: it.each('carries the HTTP status %i with the server errors')."""
+    stub_server.route("DELETE", SLOT, {"success": False, "errors": [error]}, status=status)
+
+    with pytest.raises(KonectyCredentialError, match=error["message"]) as raised:
+        await _client(stub_server).remove_credential("DemoConta", "conta 1", "github")
+
+    assert (raised.value.code, raised.value.status) == (code, status)
+
+
+@pytest.mark.asyncio
+async def test_no_answer_becomes_failed_with_status_zero() -> None:
+    """Equivalent TS test: it('returns failed with status 0 when there is no answer')."""
+    client = KonectyClient(base_url="http://127.0.0.1:1", token=FAKE_AUTH_ID)
+
+    with pytest.raises(KonectyCredentialError) as raised:
+        await client.rekey_credentials()
+
+    assert (raised.value.code, raised.value.status) == ("failed", 0)
+
+
+@pytest.mark.asyncio
+async def test_audit_not_recorded_keeps_its_own_error(stub_server) -> None:
+    """The refusal of the audit (503) is not a credential failure: it keeps the exception that says to repeat."""
+    stub_server.route(
+        "PUT",
+        SLOT,
+        {"success": False, "errors": [{"message": "audit", "code": "AUDIT_NOT_RECORDED"}]},
+        status=503,
+    )
+
+    with pytest.raises(KonectyAuditNotRecordedError):
+        await _client(stub_server).set_credential(
+            "DemoConta", "conta 1", "github", {"kind": "apiKey", "apiKey": "fake-api-key-value"}
+        )
