@@ -10,10 +10,18 @@ segments encoded like ``encodeURIComponent``), same bodies, same error codes. Pa
 ``tests/test_credentials.py`` and ``src/__test__/api/credentials.test.ts``.
 """
 
+import asyncio
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
-from ..exceptions import KonectyAPIError, KonectyCredentialError
+import aiohttp
+
+from ..exceptions import (
+    KonectyAPIError,
+    KonectyAuditNotRecordedError,
+    KonectyCredentialError,
+)
+from ..http import status_line
 from .base import BaseService
 
 REKEY_PATH = "/rest/credentials/rekey"
@@ -51,7 +59,9 @@ def credential_path(document: str, record_id: str, field: str) -> str:
 
 def _credential_error(error: KonectyAPIError) -> KonectyCredentialError:
     errors = error.args[0] if error.args else None
-    code, message = "failed", str(error)
+    # `http.request` só deixa `status` vazio na recusa (`success: false`) que veio com 200.
+    status = error.status or 200
+    code, message = "failed", status_line(status)
     if isinstance(errors, list) and errors:
         first = errors[0]
         if isinstance(first, dict):
@@ -60,7 +70,14 @@ def _credential_error(error: KonectyAPIError) -> KonectyCredentialError:
             if isinstance(item, dict) and item.get("code") in CREDENTIAL_ERROR_CODES:
                 code = str(item["code"])
                 break
-    return KonectyCredentialError(code, message)
+    return KonectyCredentialError(code, message, status)
+
+
+def _unreadable_error(error: Exception) -> KonectyCredentialError:
+    """An answer that is not JSON has the HTTP status; a request without an answer has ``0``."""
+    status = getattr(error, "status", 0)
+    message = status_line(status) if status else str(error) or type(error).__name__
+    return KonectyCredentialError("failed", message, status)
 
 
 class CredentialsService(BaseService):
@@ -71,10 +88,12 @@ class CredentialsService(BaseService):
     ) -> Dict[str, Any]:
         try:
             return await self._client._request(method, path, json=json)
-        except KonectyCredentialError:
+        except KonectyAuditNotRecordedError:
             raise
         except KonectyAPIError as error:
             raise _credential_error(error) from error
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
+            raise _unreadable_error(error) from error
 
     async def set_credential(
         self, document: str, record_id: str, field: str, credential: Dict[str, Any]
