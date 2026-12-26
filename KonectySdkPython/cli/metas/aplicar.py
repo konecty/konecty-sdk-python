@@ -82,13 +82,23 @@ def _reprovavel(erro: KonectyMetaBulkError) -> bool:
     return erro.status == 0 or erro.status >= 500
 
 
+#: Depois de uma chamada que só lê (dryRun, registro de módulos).
+NADA_GRAVADO = "nada foi gravado"
+#: Depois da aplicação sem resposta: o 5xx pode ser do gateway, com o Konecty já tendo gravado.
+GRAVACAO_INCERTA = "não dá para saber se o lote foi gravado: confira as metas com `metas deriva`"
+#: Com módulo, as metas são gravadas antes das migrações, e o registro diz a versão e o status.
+GRAVACAO_INCERTA_MODULO = f"{GRAVACAO_INCERTA} e o módulo em `GET /api/modules`"
+
+
 async def chamar_com_retry(
     chamada: Callable[[], Awaitable[Dict[str, Any]]],
     descricao: str,
     esperas: Sequence[float],
     dormir: Dormir,
+    ao_esgotar: str = NADA_GRAVADO,
 ) -> Dict[str, Any]:
-    """Tenta de novo em 5xx ou falha de rede, uma vez por item de `esperas`."""
+    """Tenta de novo em 5xx ou falha de rede, uma vez por item de `esperas`. `ao_esgotar` diz, no erro, o que
+    se sabe da gravação: o padrão só vale para chamada que não grava."""
     tentativas = len(esperas) + 1
     for numero in range(1, tentativas + 1):
         try:
@@ -99,7 +109,7 @@ async def chamar_com_retry(
             situacao = "sem resposta" if erro.status == 0 else f"HTTP {erro.status}"
             if numero == tentativas:
                 raise LoteRecusadoError(
-                    f"{descricao}: {situacao} depois de {tentativas} tentativas; nada foi gravado"
+                    f"{descricao}: {situacao} depois de {tentativas} tentativas; {ao_esgotar}"
                 ) from erro
             espera = esperas[numero - 1]
             logger.warning("%s: %s; nova tentativa em %ss (%d/%d)", descricao, situacao, espera, numero, tentativas)
@@ -328,6 +338,7 @@ async def aplicar(
             "aplicação do lote",
             esperas,
             dormir,
+            ao_esgotar=GRAVACAO_INCERTA if modulo is None else GRAVACAO_INCERTA_MODULO,
         )
     except KonectyMetaBulkError as erro:
         raise erro_do_lote(erro, enviados, origens, com_modulo=modulo is not None) from None

@@ -12,8 +12,8 @@ class AplicacaoRecusadaError(Exception):
 
 
 class LoteRecusadoError(Exception):
-    """O Konecty recusou o lote ou não respondeu depois das tentativas. O lote é transacional:
-    nada foi gravado."""
+    """O Konecty recusou o lote ou não respondeu depois das tentativas. Na recusa, o lote é transacional e
+    nada foi gravado. Sem resposta na aplicação, não dá para saber: a mensagem diz como conferir."""
 
 
 class MigracaoFalhouError(Exception):
