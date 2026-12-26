@@ -97,7 +97,7 @@ From **KonectySdkPython.lib.types** only: KonectyUpdateId (for update/delete ids
 | google_login_url               | no    | client_id, redirect_uri?, state?                              | str (no request is made)             |
 | exchange_google_code           | yes   | code, geolocation?, resolution?, source?, fingerprint?        | dict (authId, user); adopts authId   |
 | impersonate                    | yes   | user_id? XOR code?                                            | dict (authId, expiresAt, user); not adopted |
-| get_login_options              | yes   |                                                               | dict (…, googleEnabled)              |
+| get_login_options              | yes   |                                                               | dict (…, googleEnabled, authCookieSuffix, authCookieHttpOnly) |
 | info                           | yes   |                                                               | dict (logged, user incl. redirectURL)|
 
 ## Project documentation

@@ -5,6 +5,19 @@ from urllib.parse import quote, urlparse
 
 import aiohttp
 
+from .exceptions import raise_if_audit_not_recorded
+
+
+async def _raise_for_status(response: aiohttp.ClientResponse) -> None:
+    """``raise_for_status``, depois de ver se a recusa é a da auditoria não gravada."""
+    if response.status >= 400:
+        try:
+            body = await response.json(content_type=None)
+        except ValueError:
+            body = None
+        raise_if_audit_not_recorded(body)
+    response.raise_for_status()
+
 
 class FileManager:
     """
@@ -50,8 +63,10 @@ class FileManager:
             client_timeout = aiohttp.ClientTimeout(total=self.DEFAULT_TIMEOUT)
             try:
                 async with session.post(url, data=form, headers=self.headers, timeout=client_timeout) as response:
-                    response.raise_for_status()
-                    return await response.json()
+                    await _raise_for_status(response)
+                    body = await response.json()
+                    raise_if_audit_not_recorded(body)
+                    return body
             except aiohttp.ClientError as e:
                 raise
 
@@ -162,7 +177,7 @@ class FileManager:
             try:
                 client_timeout = aiohttp.ClientTimeout(total=timeout)
                 async with session.post(url, data=form, headers=self.headers, timeout=client_timeout) as response:
-                    response.raise_for_status()
+                    await _raise_for_status(response)
                     return response
             except aiohttp.ClientError as e:
                 raise
