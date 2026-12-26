@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import aiohttp
 
-from ..exceptions import KonectyMetaBulkError
+from ..exceptions import KonectyAPIError, KonectyMetaBulkError, raise_for_update_errors
 from ..feature_types.modules import MetaModule, ModuleRecord
 from ..http import request_raw
 from .base import BaseService
@@ -124,13 +124,16 @@ class AdminService(BaseService):
         capability is refused with 400 and nothing is created. Omitted from the body when `None`.
 
         `group` is `{"_id": ...}` of an active Group and is only accepted on creation. Omitted
-        from the body when `None`.
+        from the body when `None`. Before sending it, check that `GET /rest/features` lists
+        `admin.serviceAccounts.createWithGroup`: an older backend ignores it without an error.
 
         `access_map` maps document name -> 'read' | 'readWrite' | {"profile": name}, where
         `profile` is an access profile of the module itself (`<Document>:access:<name>`); when omitted the
         `accessMap` key itself is left out of the request body (matching the TS SDK,
         which passes `accessMap: undefined` and drops it on `JSON.stringify`) — the
-        backend treats a missing map the same as an empty one: no access to anything.
+        backend treats a missing map the same as an empty one: no access to anything. A profile
+        with `changePassword` is refused with 400, including the module's own profile behind
+        `read` or `readWrite`.
         Returns `data`: {_id, username, role, group?, access, mcpRoleHint?} — 201 on success,
         409 if the username is already in use.
         """
@@ -156,9 +159,10 @@ class AdminService(BaseService):
         Replaces the whole access map (a document omitted from `access_map` loses
         access). Values are the same as on creation, but the backend refuses here a named
         profile that gives more than `readWrite` gives in that module (deleting, changing the
-        owner, changing another person's password, using a stored credential, a field
-        `readWrite` closes, or a filter different from the one it has there for an action the
-        profile allows). A 409 means the map changed during the check: read the
+        owner, using a stored credential, a field `readWrite` closes, or a filter different from
+        the one it has there for an action the profile allows). Changing another person's password
+        is refused as on creation, unless the account already has that profile in the module.
+        A 409 means the map changed during the check: read the
         account again and retry. Returns `data`: {_id, access}.
         """
         path = f"{ADMIN_SERVICE_ACCOUNTS_PATH}/{service_account_id}/access"
@@ -241,10 +245,22 @@ class AdminService(BaseService):
         return await self._get(ADMIN_META_PATH)
 
     async def read_meta(self, document: str) -> Dict[str, Any]:
-        """GET /api/admin/meta/:document. `404` quando o metadado não existe."""
+        """
+        GET /api/admin/meta/:document. `404` quando o metadado não existe.
+
+        `version`, ao lado de `data`, é a do histórico (`0` sem histórico) e vale como
+        `expected_version` de `upsert_meta`. Ausente com `METADATA_DIR` e em servidor anterior.
+        """
         return await self._get(f"{ADMIN_META_PATH}/{_segment(document)}")
 
-    async def upsert_meta(self, document: str, type: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    async def upsert_meta(
+        self,
+        document: str,
+        type: str,
+        body: Dict[str, Any],
+        *,
+        expected_version: Optional[int] = None,
+    ) -> Dict[str, Any]:
         """
         PUT /api/admin/meta/:document/:type — grava o metadado singleton de um tipo
         (`document`, `composite`, `namespace`).
@@ -263,8 +279,22 @@ class AdminService(BaseService):
         hook, envie `None` explícito naquele campo. A chave está **ausente** quando o deployment é
         anterior ao contrato — ausente significa "este servidor não informa", não "nada foi
         preservado".
+
+        Com `expected_version` (a `version` de `read_meta`), nada é gravado se o metadado mudou
+        depois dela: `KonectyConflictError`, com o `_id` do metadado em `record_ids`. Sem ela, a
+        última gravação vence. Um servidor anterior a ignora sem avisar: confira
+        `admin.meta.upsert.expectedVersion` em `GET /rest/features`.
         """
-        return await self._put(f"{ADMIN_META_PATH}/{_segment(document)}/{_segment(type)}", json=body)
+        try:
+            return await self._put(
+                f"{ADMIN_META_PATH}/{_segment(document)}/{_segment(type)}",
+                params=None if expected_version is None else {"expectedVersion": expected_version},
+                json=body,
+            )
+        except KonectyAPIError as error:
+            if error.args and isinstance(error.args[0], list):
+                raise_for_update_errors(error.args[0])
+            raise
 
     async def delete_meta(self, document: str, type: str) -> Dict[str, Any]:
         """
