@@ -47,7 +47,7 @@ From `KonectySdkPython.lib` the same symbols are available; from `KonectySdkPyth
 - **By ID:** `find_by_id(module: str, id: str) -> Optional[KonectyDict]`.
 - **History:** `get_history(module: str, id: str) -> list[KonectyDict]` — GET /rest/data/{module}/{id}/history. `success: false` (FORBIDDEN; NOT_FOUND when the record is outside the profile `readFilter`) raises `KonectyAPIError` with the server `errors`, never an empty list. Mirrors TS `getHistory`.
 - **Create:** `create(module: str, data: KonectyDict) -> Optional[KonectyDict]`. Do not send \_createdAt, \_updatedAt, \_createdBy, \_updatedBy; SDK strips them.
-- **Update one:** `update_one(module, id, updatedAt: datetime, data: KonectyDict)`. Requires current \_updatedAt for concurrency.
+- **Update one:** `update_one(module, id, updatedAt: datetime, data: KonectyDict)`. The last write wins, even with an old \_updatedAt; `check_updated_at=True` refuses it with `KonectyConflictError`.
 - **Update many:** `update(module, ids: list[KonectyUpdateId], data: KonectyDict) -> list[KonectyDict]`. Each id is dict with \_id and \_updatedAt (use `KonectyUpdateId.from_dict`).
 - **Authorship override (update only):** send `_updatedBy={"_id": user_id}` in `data` to credit the write (and its history) to another user — the backend honours it for admin callers and ignores it otherwise. The SDK strips the other system fields (\_id, code, \_updatedAt, \_createdAt, \_createdBy) from update payloads, and strips `_updatedBy` too on create.
 - **Delete:** `delete_one(module, id, updatedAt: datetime)`.
@@ -120,7 +120,7 @@ The client uses the Konecty REST endpoints documented in `docs/api.md`, includin
 ## Common pitfalls
 
 - **Authorization:** Send the token as-is in the Authorization header; the SDK does not add "Bearer". Configure the same token Konecty expects (e.g. from login or API key).
-- **Update/delete:** Always pass the current `_updatedAt` of the record; Konecty uses it for optimistic concurrency. After a find, use the same record’s \_updatedAt for update_one or delete_one.
+- **Update/delete:** Always pass the current `_updatedAt` of the record; Konecty compares it on delete, and on update only with `check_updated_at=True`. After a find, use the same record’s \_updatedAt for update_one or delete_one.
 - **Module name:** The `module` parameter is the Konecty document name (e.g. Contact, User, Setting), not a URL path. Get document names from the app or from get_document/get_schema.
 - **within_radius / distance sort refusals:** the server answers HTTP 400 with a code, raised as `KonectyWithinRadiusValueError` (`WITHIN_RADIUS_INVALID_VALUE`), `KonectyWithinRadiusCenterError` (`WITHIN_RADIUS_CENTER_UNRESOLVED`) and its subclass `KonectyWithinRadiusCenterDepthError` (`WITHIN_RADIUS_CENTER_DEPTH_EXCEEDED`), `KonectyWithinRadiusTooManyCentersError` (`WITHIN_RADIUS_TOO_MANY_CENTERS`), `KonectyDistanceSortUnavailableError` (`DISTANCE_SORT_UNAVAILABLE`) — all in `KonectySdkPython.lib.exceptions`, subclasses of `KonectyAPIError`, with `.code`. The SDK does not validate ranges or caps; the server does.
 - **Filter serialization:** Datetimes in filters must be serializable to Konecty format; the client uses a json_serial that emits `$date` for datetime. Use KonectyFilter/KonectyFindParams so the SDK serializes correctly.

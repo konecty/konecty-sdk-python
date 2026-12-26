@@ -26,7 +26,7 @@ class StubServer:
 
     async def _handle(self, request: web.Request) -> web.Response:
         payload: Optional[Any] = None
-        if request.can_read_body:
+        if request.can_read_body and request.content_type == "application/json":
             payload = await request.json()
         self.requests.append(
             {
