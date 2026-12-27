@@ -258,6 +258,8 @@ O filtro segue o modelo do Konecty (Filter/KonFilter): `match` (and ou or), `con
 
 O corpo da requisição é um único objeto com os campos do documento. O SDK remove antes do envio os campos listados em `KONECTY_CREATE_IGNORE_FIELDS` (\_updatedAt, \_createdAt, \_updatedBy, \_createdBy). Datas são serializadas no formato `$date` em ISO8601.
 
+Por isso, um registro criado pelo SDK nasce com a conta do token e a hora do servidor, sem aviso para quem mandou outro valor. A API do Konecty aceita esses campos na criação, vindos de administrador ou de conta de serviço (em `Setting`, só de administrador). Para preservar o autor ou a data de origem, como numa importação, chame `POST /rest/data/{module}` direto.
+
 ## Atualização de registros (PUT)
 
 O corpo contém:
@@ -285,7 +287,7 @@ except KonectyConflictError as conflict:
 
 O SDK não envia no `data` os campos em `KONECTY_UPDATE_IGNORE_FIELDS` (\_id, code, \_updatedAt, \_createdAt, \_createdBy). O tipo `KonectyUpdateId` e `KonectyDateTime` em types.py garantem o formato correto.
 
-`_updatedBy` **é enviado**: no update ele é a sobrescrita de autoria aceita pelo backend para chamadas admin — `{"_updatedBy": {"_id": "<userId>"}}` credita a escrita (e o histórico) àquele usuário, em vez do dono do token. Serve para automações que concluem um registro em nome de quem o executou de fato. Vindo de um chamador não-admin, o Konecty ignora o campo. No create ele continua sendo removido (o backend não aceita sobrescrita de autoria na criação).
+`_updatedBy` **é enviado**: no update ele é a sobrescrita de autoria aceita pelo backend para chamadas admin — `{"_updatedBy": {"_id": "<userId>"}}` credita a escrita (e o histórico) àquele usuário, em vez do dono do token. Serve para automações que concluem um registro em nome de quem o executou de fato. Vindo de um chamador não-admin, o Konecty ignora o campo. No create quem remove o campo é o SDK (ver acima).
 
 ## Exclusão (DELETE)
 
