@@ -30,7 +30,7 @@ AccessGrant = Union[str, Dict[str, str]]
 #: `409` — o deployment carrega metadados de um diretório (`METADATA_DIR`); nada é gravável.
 META_ADMIN_CONFIG_READ_ONLY_CODE = "meta-admin-config-read-only"
 
-#: `403` — a rota exige sessão first-party; PAT e token OAuth são recusados.
+#: `403` do PAT: a rota exige sessão first-party. O token OAuth recebe `session_required`.
 ADMIN_ROUTES_REQUIRE_SESSION_CODE = "admin-credential-routes-require-session"
 
 
@@ -235,8 +235,8 @@ class AdminService(BaseService):
     # ficam sem método de SDK até haver consumidor — YAGNI. Cada teste em `tests/test_admin.py`
     # cita o equivalente em `src/__test__/api/adminMeta.test.ts` do `konecty-sdk`.
     #
-    # Todas exigem **sessão first-party de admin**: PAT e token OAuth são recusados com `403` e o
-    # código `admin-credential-routes-require-session` — metadado decide quem lê e escreve o quê.
+    # Todas exigem **sessão first-party de admin**: o PAT é recusado com `403` e o código
+    # `admin-credential-routes-require-session`, e o token OAuth, com `session_required` — metadado decide quem lê e escreve o quê.
 
     async def list_meta_documents(self) -> Dict[str, Any]:
         """GET /api/admin/meta. Returns `data`: [{_id, name, type, label}] do namespace."""

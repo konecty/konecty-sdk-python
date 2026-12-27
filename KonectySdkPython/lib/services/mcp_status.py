@@ -2,7 +2,7 @@
 
 Mirrors the backend's `src/server/routes/rest/auth/mcpStatusApi.ts` (Konecty core repo) and
 `src/sdk/domains/mcpStatus.ts` in the TypeScript SDK. Both routes require a first-party
-session: a PAT or an OAuth access token gets 403 with `MCP_STATUS_REQUIRES_SESSION_CODE`.
+session: a PAT gets 403 with `MCP_STATUS_REQUIRES_SESSION_CODE`, an OAuth token with `session_required`.
 """
 
 from typing import Any, Dict
@@ -13,7 +13,7 @@ from .base import BaseService
 MCP_STATUS_PATH = "/rest/auth/mcp/status"
 MCP_CONNECTIONS_PATH = "/rest/auth/mcp/connections"
 
-#: Stable `errors[].code` of the 403 for a non-session caller. Mirrors
+#: Stable `errors[].code` of the 403 for a PAT. Mirrors
 #: `MCP_STATUS_REQUIRES_SESSION_CODE` in the TypeScript SDK — keep both in sync.
 MCP_STATUS_REQUIRES_SESSION_CODE = "mcp-status-requires-session"
 

@@ -80,6 +80,7 @@ async def test_impersonate_does_not_adopt_the_support_session(stub_server) -> No
         (403, "IMPERSONATE_TARGET_NOT_ALLOWED", "Target not allowed", "IMPERSONATE_TARGET_NOT_ALLOWED"),
         (403, "IMPERSONATED_SESSION_FORBIDDEN", "Support session cannot do this", "IMPERSONATED_SESSION_FORBIDDEN"),
         (403, "admin-credential-routes-require-session", "Requires a first-party session", "admin-credential-routes-require-session"),
+        (403, "session_required", "This route requires a user session; an OAuth token cannot be used", "session_required"),
         (404, "IMPERSONATE_TARGET_NOT_FOUND", "Target not found", "IMPERSONATE_TARGET_NOT_FOUND"),
         (500, None, "Internal server error", "failed"),
     ],

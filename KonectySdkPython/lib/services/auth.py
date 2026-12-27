@@ -39,6 +39,7 @@ _IMPERSONATE_ERROR_CODES = (
     "IMPERSONATE_TARGET_NOT_ALLOWED",
     "IMPERSONATED_SESSION_FORBIDDEN",
     "admin-credential-routes-require-session",
+    "session_required",
 )
 
 

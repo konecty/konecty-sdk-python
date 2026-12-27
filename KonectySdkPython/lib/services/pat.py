@@ -1,8 +1,9 @@
 """Self-service Personal Access Token (PAT) API: create, list, revoke.
 
 Mirrors the backend's `src/server/routes/rest/auth/patApi.ts` (Konecty core repo). These
-routes require a session/OAuth authentication — a PAT itself cannot mint or revoke PATs
-(server-side rule D4/PAT-01), the SDK does not enforce that client-side.
+routes require a first-party session — a PAT itself cannot mint or revoke PATs (server-side
+rule D4/PAT-01), an OAuth token gets `session_required`, and the SDK does not enforce that
+client-side.
 """
 
 from typing import Any, Dict, Optional

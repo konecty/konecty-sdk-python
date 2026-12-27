@@ -33,7 +33,7 @@ Quando `success` é falso, o SDK converte a resposta em exceção `KonectyAPIErr
 | `/rest/file/upload/ns/access/{module}/{record_code}/{field_name}` | POST   | Upload de arquivo para um campo de um registro. Multipart/form-data.                                                   | FileManager e `upload_file` em client.py            |
 | `/api/auth/google/start`                                          | GET    | Inicia o login Google (authorization code hospedado pelo Konecty). Query: `client_id`, `redirect_uri`, `state`. Responde 302 para o Google — o SDK apenas monta a URL. | `google_login_url` em client.py (não faz request)   |
 | `/api/auth/google/session`                                        | POST   | Troca o código de uso único (TTL 60s) do callback pela sessão. Corpo: `code` e telemetria opcional (`geolocation`, `resolution`, `source`, `fingerprint`). Retorna `authId` e `user`. | `exchange_google_code` em client.py                 |
-| `/api/auth/impersonate`                                            | POST   | Emite sessão de suporte (1 h) para outro usuário; exige admin com sessão first-party. Corpo: exatamente um de `userId` ou `code` (inteiro). Retorna `authId`, `expiresAt` (ISO) e `user` (`_id`, `name`, `username`); o `authId` não é adotado pelo client. Erros com `code`: `IMPERSONATE_FORBIDDEN`, `IMPERSONATE_INVALID_TARGET`, `IMPERSONATE_TARGET_NOT_FOUND`, `IMPERSONATE_TARGET_NOT_ALLOWED`, `IMPERSONATED_SESSION_FORBIDDEN`, `admin-credential-routes-require-session`; `failed` sem código reconhecido. | `impersonate` em client.py                          |
+| `/api/auth/impersonate`                                            | POST   | Emite sessão de suporte (1 h) para outro usuário; exige admin com sessão first-party. Corpo: exatamente um de `userId` ou `code` (inteiro). Retorna `authId`, `expiresAt` (ISO) e `user` (`_id`, `name`, `username`); o `authId` não é adotado pelo client. Erros com `code`: `IMPERSONATE_FORBIDDEN`, `IMPERSONATE_INVALID_TARGET`, `IMPERSONATE_TARGET_NOT_FOUND`, `IMPERSONATE_TARGET_NOT_ALLOWED`, `IMPERSONATED_SESSION_FORBIDDEN`, `admin-credential-routes-require-session` (PAT), `session_required` (token OAuth); `failed` sem código reconhecido. | `impersonate` em client.py                          |
 | `/api/auth/login-options`                                         | GET    | Flags de métodos de login do namespace (`passwordEnabled`, `emailOtpEnabled`, `whatsAppOtpEnabled`, `webauthnEnabled`, `webauthnRequired`, `googleEnabled`), `authCookieSuffix` e `authCookieHttpOnly` (o servidor grava o cookie de sessão com `HttpOnly`; `exchange_google_code` e `info` trazem `authCookieHttpOnly: true`, e o app web que repassa a sessão ao navegador grava o dele também com `HttpOnly`). | `get_login_options` em client.py                    |
 | `/api/document`                                                    | POST   | Aplica um lote de metadados numa transação (`apply_meta_bulk`). Corpo: `items` e, opcionais, `deleteRemoved`, `dryRun` (devolve `plan` sem gravar; com `namespacePatch`, `plan.namespace.keys` traz as chaves do Namespace que mudariam), `hookMode` (`preserve`/`replace`) e `namespacePatch`. Resposta **sem** envelope: `{applied, created, updated, deleted, warnings, preservedHooks, plan?}`. Admin ou service account com `capabilities: ["metaApply"]`. Erros em quatro formatos (`{errors}`, `{error}`, 413 do Fastify, texto puro) viram `KonectyMetaBulkError` com `status` e `errors: [{message, code?}]`. | `apply_meta_bulk` em client.py |
 | `/api/admin/service-accounts`                                     | POST   | Cria service account (`create_service_account`). Corpo: `name`, `username`, `accessMap?`, `capabilities?` (`metaApply` e `checkAccess`), `group?` (`{_id}`, só na criação). Valor do `accessMap`: `read`, `readWrite` ou `{profile}`; perfil com `changePassword` é recusado (400). Antes de mandar `group`, confira se o `GET /rest/features` traz `admin.serviceAccounts.createWithGroup`: um backend anterior o ignora sem erro. | `create_service_account` em client.py |
@@ -289,7 +289,7 @@ O SDK não envia no `data` os campos em `KONECTY_UPDATE_IGNORE_FIELDS` (\_id, co
 
 ## Exclusão (DELETE)
 
-O corpo contém **ids:** lista de objetos com `_id` e `_updatedAt`, no mesmo formato da atualização. O SDK envia um único item em `delete_one`.
+O corpo contém **ids:** lista de objetos com `_id` e `_updatedAt`, no mesmo formato da atualização. O SDK envia um único item em `delete_one`. A exclusão recusada levanta `KonectyAPIError`, como em `create`.
 
 ## Upload de arquivo (POST)
 
@@ -349,6 +349,30 @@ Além das consultas salvas, o Konecty expõe execução direta de consultas cros
 - Permissões: aplicadas por documento; falhas de acesso podem aparecer em warnings na meta ou em erros.
 - O stream retornado pelo SDK é um gerador assíncrono; consumir uma única vez; total e meta ficam disponíveis no objeto resultado (total também no header X-Total-Count).
 - **Criador tipado:** O SDK expõe em `lib.feature_types.query_json` classes/dataclasses fortemente tipadas para montar o corpo da query sem builder: `QueryJson`, `QueryRelation`, `QueryFilter`, `QueryFilterCondition`, `QuerySortItem`, `AggregatorSpec`, `ExplicitJoinCondition`. Use propriedades para preencher e chame `to_dict()` no `QueryJson` (ou passe a instância diretamente para `execute_query_json`, que aceita objetos com `to_dict()` ou `model_dump()`). Tipos Literal para `AggregatorName`, `FilterMatch`, `SortDirection` garantem intellisense alinhado ao schema do Konecty.
+
+## Recusas com código
+
+Toda gravação recusada levanta `KonectyAPIError`, com os itens do servidor (`{message, code}`) em `args[0]`, em HTTP 200 ou não. O envio de arquivo recusado com `code` levanta `KonectyUploadRefusedError`, que também é `aiohttp.ClientResponseError`; sem `code`, segue `ClientResponseError`.
+
+Recusas de token OAuth, em servidor com a conferência de escopo:
+
+| Código | HTTP | Quando |
+| --- | --- | --- |
+| `insufficient_scope` | 403 | falta ao token o escopo que a operação pede (`write` ou `admin`) |
+| `session_required` | 403 | a rota só aceita a sessão da pessoa: `impersonate`, `kpat_`, conexões MCP, permissões e metadado |
+| `oauth_not_supported` | 403 | a rota não aceita token OAuth |
+
+O corpo malformado (lista que não é lista, por exemplo) traz `MALFORMED_REQUEST`, com HTTP 400, para qualquer credencial.
+
+```python
+try:
+    await client.delete_one("Contact", record_id, updated_at)
+except KonectyAPIError as error:
+    if any(item.get("code") == "insufficient_scope" for item in error.args[0]):
+        ...  # peça autorização de novo, com `write`
+```
+
+Equivalente TypeScript: `errors` no retorno, ou `KonectyApiError` nos métodos que lançam.
 
 ## Auditoria de conta de serviço
 
